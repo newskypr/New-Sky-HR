@@ -1,0 +1,192 @@
+import { initializeApp, type FirebaseApp } from 'firebase/app';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  sendEmailVerification,
+  signOut as firebaseSignOut,
+  updateProfile,
+  type Auth,
+  type User,
+} from 'firebase/auth';
+import {
+  getFirestore,
+  doc,
+  getDocFromServer,
+  type Firestore,
+} from 'firebase/firestore';
+import appletConfig from '../firebase-applet-config.json';
+
+/**
+ * Firebase configuration for New Sky Travel & Tours HR & Payroll.
+ * Uses the provisioned firebase-applet-config.json with VITE_FIREBASE_* env overrides
+ * so the app works seamlessly out-of-the-box or with custom Firebase keys.
+ */
+export const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || appletConfig.apiKey || '',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || appletConfig.authDomain || '',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || appletConfig.projectId || '',
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || appletConfig.storageBucket || '',
+  messagingSenderId:
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || appletConfig.messagingSenderId || '',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || appletConfig.appId || '',
+};
+
+export const firestoreDatabaseId: string =
+  import.meta.env.VITE_FIREBASE_DATABASE_ID ||
+  (appletConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
+  '(default)';
+
+export const isFirebaseConfigured = Boolean(
+  firebaseConfig.apiKey &&
+    firebaseConfig.projectId &&
+    firebaseConfig.appId &&
+    !firebaseConfig.apiKey.includes('YOUR_'),
+);
+
+export const GOOGLE_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.readonly';
+
+let app: FirebaseApp;
+let auth: Auth;
+let db: Firestore;
+
+app = initializeApp(firebaseConfig);
+auth = getAuth(app);
+db = getFirestore(app, firestoreDatabaseId);
+
+export { app, auth, db };
+
+// In-memory cache for Google OAuth access token (never stored in localStorage/sessionStorage)
+let cachedCalendarAccessToken: string | null = null;
+
+export function getCachedCalendarToken(): string | null {
+  return cachedCalendarAccessToken;
+}
+
+export function clearCachedCalendarToken(): void {
+  cachedCalendarAccessToken = null;
+}
+
+export async function signInWithGoogle(requestCalendarScope = false): Promise<{
+  user: User;
+  accessToken: string | null;
+}> {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  if (requestCalendarScope) {
+    provider.addScope(GOOGLE_CALENDAR_SCOPE);
+  }
+  const result = await signInWithPopup(auth, provider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  if (credential?.accessToken && requestCalendarScope) {
+    cachedCalendarAccessToken = credential.accessToken;
+  }
+  return { user: result.user, accessToken: credential?.accessToken ?? null };
+}
+
+export async function connectGoogleCalendarToken(): Promise<string> {
+  const provider = new GoogleAuthProvider();
+  provider.addScope(GOOGLE_CALENDAR_SCOPE);
+  provider.setCustomParameters({ prompt: 'consent' });
+  const result = await signInWithPopup(auth, provider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  if (!credential?.accessToken) {
+    throw new Error('Could not obtain Google Calendar access token. Please allow pop-ups and grant Calendar permission.');
+  }
+  cachedCalendarAccessToken = credential.accessToken;
+  return credential.accessToken;
+}
+
+export async function signInWithEmail(email: string, password: string): Promise<User> {
+  const result = await signInWithEmailAndPassword(auth, email.trim(), password);
+  return result.user;
+}
+
+export async function registerWithEmail(
+  name: string,
+  email: string,
+  password: string,
+): Promise<User> {
+  const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  if (name.trim()) {
+    await updateProfile(result.user, { displayName: name.trim() });
+  }
+  try {
+    await sendEmailVerification(result.user);
+  } catch {
+    // Non-fatal if verification email cannot be sent immediately
+  }
+  return result.user;
+}
+
+export async function signOutUser(): Promise<void> {
+  clearCachedCalendarToken();
+  await firebaseSignOut(auth);
+}
+
+// Structured Firestore error handler per Firebase Integration Skill
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null,
+): Error {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((p) => ({
+          providerId: p.providerId,
+          email: p.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error:', JSON.stringify(errInfo));
+  return new Error(
+    error instanceof Error ? error.message : 'A Firestore database error occurred.',
+  );
+}
+
+export async function testFirestoreConnection(): Promise<void> {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Firestore client appears offline. Please verify Firebase configuration.');
+    }
+  }
+}

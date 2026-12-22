@@ -1,0 +1,6 @@
+{
+  "name": "New Sky HR & Payroll",
+  "description": "HR, Attendance, Leave, OT, Gazetted Holiday Sync, and MMK Payroll Management Web App for New Sky Travel & Tours Company.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,347 @@
+{
+  "entities": {
+    "MetaBootstrap": {
+      "title": "MetaBootstrap",
+      "description": "One-time sentinel document recording the very first Director account bootstrapped on initial sign-up.",
+      "type": "object",
+      "properties": {
+        "firstDirectorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "firstDirectorEmail": { "type": "string", "format": "email", "maxLength": 180 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["firstDirectorUid", "firstDirectorEmail", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Application user account with RBAC role and Director approval gate status.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["director", "hr", "staff"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "employeeId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "Master employee directory record for New Sky Travel & Tours Company.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "position": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "department": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "joinDate": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10 },
+        "resignDate": { "type": "string", "maxLength": 10 },
+        "status": { "type": "string", "enum": ["Active", "New Staff", "Resigned", "Blacklisted"] },
+        "basicSalary": { "type": "number" },
+        "travelAllowanceEligible": { "type": "boolean" },
+        "attendanceAllowanceEnabled": { "type": "boolean" },
+        "attendanceAllowanceAmount": { "type": "number" },
+        "otherAllowance": { "type": "number" },
+        "adjustPlus": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["Bank", "Cash"] },
+        "phone": { "type": "string", "maxLength": 40 },
+        "nrcIdNumber": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "position", "department", "joinDate", "status", "basicSalary", "travelAllowanceEligible", "attendanceAllowanceEnabled", "attendanceAllowanceAmount", "paymentMethod", "phone", "nrcIdNumber", "createdAt", "updatedAt"]
+    },
+    "CheckInOut": {
+      "title": "CheckInOut",
+      "description": "Daily clock-in and clock-out log entry with late minute tier calculation.",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "employeeEmail": { "type": "string", "maxLength": 180 },
+        "employeeName": { "type": "string", "maxLength": 120 },
+        "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10 },
+        "monthKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$", "maxLength": 7 },
+        "checkInTime": { "type": "string", "maxLength": 16 },
+        "checkOutTime": { "type": "string", "maxLength": 16 },
+        "lateMinutes": { "type": "number" },
+        "lateTier": { "type": "number" },
+        "source": { "type": "string", "enum": ["staff", "admin"] },
+        "note": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["employeeId", "employeeEmail", "employeeName", "date", "monthKey", "lateMinutes", "lateTier", "source", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily attendance status record keyed by YYYY-MM-DD_employeeId.",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "employeeEmail": { "type": "string", "maxLength": 180 },
+        "employeeName": { "type": "string", "maxLength": 120 },
+        "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10 },
+        "monthKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$", "maxLength": 7 },
+        "status": { "type": "string", "enum": ["P", "H", "WPL", "Casual", "Medical", "Absent", "Off"] },
+        "note": { "type": "string", "maxLength": 300 },
+        "gazetteOverride": { "type": "number" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["employeeId", "employeeEmail", "employeeName", "date", "monthKey", "status", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "LeaveRequest": {
+      "title": "LeaveRequest",
+      "description": "Employee leave request entry with approval state.",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "employeeEmail": { "type": "string", "maxLength": 180 },
+        "employeeName": { "type": "string", "maxLength": 120 },
+        "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10 },
+        "monthKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$", "maxLength": 7 },
+        "duration": { "type": "string", "enum": ["Full Day", "0.5 AM", "0.5 PM"] },
+        "durationValue": { "type": "number" },
+        "leaveType": { "type": "string", "enum": ["WPL", "Casual", "Medical"] },
+        "reason": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "reviewedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["employeeId", "employeeEmail", "employeeName", "date", "monthKey", "duration", "durationValue", "leaveType", "reason", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "OTClaim": {
+      "title": "OTClaim",
+      "description": "Overtime claim request submitted by staff or logged by HR/Director.",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "employeeEmail": { "type": "string", "maxLength": 180 },
+        "employeeName": { "type": "string", "maxLength": 120 },
+        "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10 },
+        "monthKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$", "maxLength": 7 },
+        "startTime": { "type": "string", "maxLength": 16 },
+        "endTime": { "type": "string", "maxLength": 16 },
+        "hours": { "type": "number" },
+        "reason": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "reviewedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["employeeId", "employeeEmail", "employeeName", "date", "monthKey", "startTime", "endTime", "hours", "reason", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "Holiday": {
+      "title": "Holiday",
+      "description": "Public holiday or gazetted double-pay day keyed by YYYY-MM-DD.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10 },
+        "monthKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$", "maxLength": 7 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "isGazetted": { "type": "boolean" },
+        "multiplier": { "type": "number" },
+        "source": { "type": "string", "enum": ["manual", "google_calendar"] },
+        "calendarEventId": { "type": "string", "maxLength": 200 },
+        "note": { "type": "string", "maxLength": 300 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "monthKey", "title", "isGazetted", "multiplier", "source", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "AttendanceConfirmation": {
+      "title": "AttendanceConfirmation",
+      "description": "Staff monthly sign-off on attendance, leave, and OT keyed by YYYY-MM_employeeId.",
+      "type": "object",
+      "properties": {
+        "monthKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$", "maxLength": 7 },
+        "employeeId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "employeeEmail": { "type": "string", "maxLength": 180 },
+        "employeeName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["agreed", "issue_reported", "pending_reconfirmation"] },
+        "comment": { "type": "string", "maxLength": 500 },
+        "summarySnapshot": { "type": "object" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "confirmedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["monthKey", "employeeId", "employeeEmail", "employeeName", "status", "summarySnapshot", "updatedByUid", "updatedAt"]
+    },
+    "PayrollRun": {
+      "title": "PayrollRun",
+      "description": "Monthly 26th-25th payroll cycle totals and Director approval lock state.",
+      "type": "object",
+      "properties": {
+        "monthKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$", "maxLength": 7 },
+        "cycleStart": { "type": "string", "maxLength": 10 },
+        "cycleEnd": { "type": "string", "maxLength": 10 },
+        "cycleDays": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "pending_approval", "approved"] },
+        "totalBasic": { "type": "number" },
+        "totalAllowances": { "type": "number" },
+        "totalDeductions": { "type": "number" },
+        "totalNet": { "type": "number" },
+        "bankTotal": { "type": "number" },
+        "cashTotal": { "type": "number" },
+        "otTotal": { "type": "number" },
+        "gazetteTotal": { "type": "number" },
+        "activeCount": { "type": "number" },
+        "preparedBy": { "type": "string", "maxLength": 120 },
+        "checkedBy": { "type": "string", "maxLength": 120 },
+        "approvedBy": { "type": "string", "maxLength": 120 },
+        "gazetteOverrides": { "type": "object" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["monthKey", "cycleStart", "cycleEnd", "cycleDays", "status", "totalBasic", "totalAllowances", "totalDeductions", "totalNet", "bankTotal", "cashTotal", "otTotal", "gazetteTotal", "activeCount", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "Payslip": {
+      "title": "Payslip",
+      "description": "Individual monthly employee payslip keyed by YYYY-MM_employeeId.",
+      "type": "object",
+      "properties": {
+        "monthKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$", "maxLength": 7 },
+        "employeeId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "employeeEmail": { "type": "string", "maxLength": 180 },
+        "employeeName": { "type": "string", "maxLength": 120 },
+        "position": { "type": "string", "maxLength": 100 },
+        "department": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["draft", "pending_approval", "approved"] },
+        "cycleStart": { "type": "string", "maxLength": 10 },
+        "cycleEnd": { "type": "string", "maxLength": 10 },
+        "cycleDays": { "type": "number" },
+        "workingDays": { "type": "number" },
+        "actualWorkingDays": { "type": "number" },
+        "proratedWorkingDays": { "type": "number" },
+        "isProrated": { "type": "boolean" },
+        "basicSalary": { "type": "number" },
+        "dailyRate": { "type": "number" },
+        "otHours": { "type": "number" },
+        "otPay": { "type": "number" },
+        "gazetteDays": { "type": "number" },
+        "gazettePay": { "type": "number" },
+        "travelAllowance": { "type": "number" },
+        "attendanceAllowance": { "type": "number" },
+        "otherAllowance": { "type": "number" },
+        "adjustPlus": { "type": "number" },
+        "totalAllowances": { "type": "number" },
+        "late1": { "type": "number" },
+        "late2": { "type": "number" },
+        "late3": { "type": "number" },
+        "lateDeduction": { "type": "number" },
+        "wplDays": { "type": "number" },
+        "wplDeduction": { "type": "number" },
+        "totalDeductions": { "type": "number" },
+        "netSalary": { "type": "number" },
+        "roundedBankAmount": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["Bank", "Cash"] },
+        "phone": { "type": "string", "maxLength": 40 },
+        "nrcIdNumber": { "type": "string", "maxLength": 80 },
+        "confirmationStatus": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["monthKey", "employeeId", "employeeEmail", "employeeName", "status", "basicSalary", "netSalary", "updatedAt"]
+    },
+    "EmployeeOfTheMonth": {
+      "title": "EmployeeOfTheMonth",
+      "description": "Monthly employee evaluation scorecard keyed by YYYY-MM_employeeId.",
+      "type": "object",
+      "properties": {
+        "monthKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$", "maxLength": 7 },
+        "employeeId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "employeeName": { "type": "string", "maxLength": 120 },
+        "department": { "type": "string", "maxLength": 100 },
+        "position": { "type": "string", "maxLength": 100 },
+        "performance": { "type": "number" },
+        "conduct": { "type": "number" },
+        "teamwork": { "type": "number" },
+        "innovation": { "type": "number" },
+        "totalScore": { "type": "number" },
+        "remark": { "type": "string", "maxLength": 400 },
+        "isWinner": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["monthKey", "employeeId", "employeeName", "performance", "conduct", "teamwork", "innovation", "totalScore", "isWinner", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Non-secret workspace configuration such as default Google Calendar ID.",
+      "type": "object",
+      "properties": {
+        "calendarId": { "type": "string", "maxLength": 240 },
+        "seededEmployees": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["updatedAt", "updatedByUid"]
+    }
+  },
+  "firestore": {
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/MetaBootstrap" },
+      "description": "One-time bootstrap sentinel document."
+    },
+    "/settings/{docId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Workspace non-secret settings (e.g. Calendar ID, seeded flag)."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User accounts, roles, and Director approval status."
+    },
+    "/employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/Employee" },
+      "description": "Employee master records."
+    },
+    "/checkInOut/{entryId}": {
+      "schema": { "$ref": "#/entities/CheckInOut" },
+      "description": "Daily check-in and check-out logs."
+    },
+    "/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Daily attendance status records."
+    },
+    "/leaveRequests/{leaveId}": {
+      "schema": { "$ref": "#/entities/LeaveRequest" },
+      "description": "Employee leave requests."
+    },
+    "/otClaims/{otId}": {
+      "schema": { "$ref": "#/entities/OTClaim" },
+      "description": "Employee overtime claims."
+    },
+    "/holidays/{dateId}": {
+      "schema": { "$ref": "#/entities/Holiday" },
+      "description": "Public holidays and gazetted double-pay days."
+    },
+    "/attendanceConfirmations/{confId}": {
+      "schema": { "$ref": "#/entities/AttendanceConfirmation" },
+      "description": "Staff monthly attendance, leave, and OT confirmations."
+    },
+    "/payrollRuns/{monthKey}": {
+      "schema": { "$ref": "#/entities/PayrollRun" },
+      "description": "Monthly payroll cycle totals and lock status."
+    },
+    "/payslips/{payslipId}": {
+      "schema": { "$ref": "#/entities/Payslip" },
+      "description": "Monthly generated payslips."
+    },
+    "/employeeOfTheMonth/{evalId}": {
+      "schema": { "$ref": "#/entities/EmployeeOfTheMonth" },
+      "description": "Employee of the Month evaluations."
+    }
+  }
+}
