@@ -4,7 +4,8 @@ import type { Employee, EmployeeStatus, PaymentMethod } from '../types';
 import { formatMMK } from '../utils/payroll';
 import { parseStaffSpreadsheet } from '../utils/csv';
 import { deleteEmployee, saveEmployee } from '../services/firestoreService';
-import { ConfirmDialog, FieldLabel, Modal, STATUS_TEXT_COLOR, inputCls, selectCls } from './UI';
+import { ConfirmDialog, FieldLabel, Modal, StatusBadge, inputCls, selectCls } from './UI';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface EmployeesViewProps {
   employees: Employee[];
@@ -32,6 +33,7 @@ const emptyForm = {
 };
 
 export const EmployeesView: React.FC<EmployeesViewProps> = ({ employees, notify }) => {
+  const { t, tStatus } = useLanguage();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [modalOpen, setModalOpen] = useState(false);
@@ -148,20 +150,22 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({ employees, notify 
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, email, department..."
-              className="w-64 rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none"
+              placeholder={t('empSearchPlaceholder')}
+              className="w-64 rounded-xl border border-slate-200 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 focus:border-[#0EA5E9] focus:outline-none focus:ring-2 focus:ring-[#0EA5E9]/20"
             />
           </div>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0EA5E9] focus:outline-none"
           >
-            <option value="all">All Statuses ({employees.length})</option>
-            <option value="Active">Active</option>
-            <option value="New Staff">New Staff</option>
-            <option value="Resigned">Resigned</option>
-            <option value="Blacklisted">Blacklisted</option>
+            <option value="all">
+              {t('allStatuses')} ({employees.length})
+            </option>
+            <option value="Active">{tStatus('Active')}</option>
+            <option value="New Staff">{tStatus('New Staff')}</option>
+            <option value="Resigned">{tStatus('Resigned')}</option>
+            <option value="Blacklisted">{tStatus('Blacklisted')}</option>
           </select>
         </div>
 
@@ -176,46 +180,46 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({ employees, notify 
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 text-sm font-medium text-slate-700 cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 active:scale-95 px-3.5 py-2 text-sm font-semibold text-slate-700 cursor-pointer whitespace-nowrap transition-all"
           >
             <Upload className="h-4 w-4" />
-            <span>Import CSV/Excel</span>
+            <span>{t('importCsvExcel')}</span>
           </button>
           <button
             type="button"
             onClick={openAdd}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-900 hover:bg-blue-800 px-3.5 py-2 text-sm font-medium text-white cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F3D6E] hover:bg-[#0c3158] active:scale-95 px-3.5 py-2 text-sm font-semibold text-white cursor-pointer whitespace-nowrap transition-all"
           >
             <Plus className="h-4 w-4" />
-            <span>Add Employee</span>
+            <span>{t('addEmployeeBtn')}</span>
           </button>
         </div>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <div className="card-elevated overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs sm:text-sm">
-            <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+            <thead className="bg-slate-50/90 border-b border-slate-200 text-xs text-slate-600">
               <tr>
-                <th className="px-4 py-3 font-semibold">Employee</th>
-                <th className="px-3 py-3 font-semibold">Role / Dept</th>
-                <th className="px-3 py-3 font-semibold">Status</th>
-                <th className="px-3 py-3 font-semibold text-right">Basic Salary</th>
-                <th className="px-3 py-3 font-semibold">Allowances</th>
-                <th className="px-3 py-3 font-semibold">Payout / KYC</th>
-                <th className="px-4 py-3 font-semibold text-right">Actions</th>
+                <th className="px-4 py-3 font-semibold">{t('thEmployee')}</th>
+                <th className="px-3 py-3 font-semibold">{t('roleDeptCol')}</th>
+                <th className="px-3 py-3 font-semibold">{t('colStatus')}</th>
+                <th className="px-3 py-3 font-semibold text-right">{t('basicSalaryCol')}</th>
+                <th className="px-3 py-3 font-semibold">{t('allowancesCol')}</th>
+                <th className="px-3 py-3 font-semibold">{t('payoutKycCol')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{t('actionsCol')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-4 py-10 text-center text-sm text-slate-500">
-                    No employees match your filter.
+                    {t('noEmpMatch')}
                   </td>
                 </tr>
               ) : (
                 filtered.map((emp) => (
-                  <tr key={emp.id} className="hover:bg-slate-50">
+                  <tr key={emp.id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="px-4 py-3">
                       <div className="font-semibold text-slate-900">{emp.name}</div>
                       <div className="text-xs font-mono text-slate-500">{emp.email}</div>
@@ -227,9 +231,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({ employees, notify 
                       </div>
                     </td>
                     <td className="px-3 py-3">
-                      <span className={`text-xs font-semibold ${STATUS_TEXT_COLOR[emp.status] || 'text-slate-700'}`}>
-                        {emp.status}
-                      </span>
+                      <StatusBadge status={emp.status} label={tStatus(emp.status)} />
                     </td>
                     <td className="px-3 py-3 font-mono tabular-nums text-right font-semibold text-slate-900 whitespace-nowrap">
                       {formatMMK(emp.basicSalary)}
@@ -276,7 +278,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({ employees, notify 
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editing ? `Edit Employee — ${editing.name}` : 'Add Employee'}
+        title={editing ? `${t('editEmployeeTitle')} — ${editing.name}` : t('addEmployeeBtn')}
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleSave} className="space-y-4">
@@ -448,16 +450,16 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({ employees, notify 
             <button
               type="button"
               onClick={() => setModalOpen(false)}
-              className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
             >
-              Cancel
+              {t('cancel')}
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="rounded-lg bg-blue-900 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 cursor-pointer disabled:opacity-60"
+              className="rounded-xl bg-[#0F3D6E] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0c3158] cursor-pointer disabled:opacity-60 active:scale-95 transition-all"
             >
-              {saving ? 'Saving...' : editing ? 'Save Changes' : 'Create Employee'}
+              {saving ? t('pleaseWait') : editing ? t('saveChangesBtn') : t('createEmployeeBtn')}
             </button>
           </div>
         </form>
@@ -465,9 +467,9 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({ employees, notify 
 
       <ConfirmDialog
         open={Boolean(toDelete)}
-        title="Delete Employee"
+        title={t('deleteBtn')}
         message={`Remove ${toDelete?.name} from the employee directory? This cannot be undone.`}
-        confirmLabel="Delete"
+        confirmLabel={t('deleteBtn')}
         danger
         onCancel={() => setToDelete(null)}
         onConfirm={async () => {

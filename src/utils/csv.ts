@@ -22,6 +22,100 @@ export function downloadCSV(filename: string, headers: string[], rows: (string |
   URL.revokeObjectURL(url);
 }
 
+export interface XLSXExportOptions {
+  filename: string;
+  sheetName: string;
+  titleLines?: string[];
+  headers: string[];
+  rows: (string | number)[][];
+  totalsRow?: (string | number)[];
+  integerColumns?: number[];
+  decimalColumns?: number[];
+}
+
+export function downloadXLSX({
+  filename,
+  sheetName,
+  titleLines = [],
+  headers,
+  rows,
+  totalsRow,
+  integerColumns = [],
+  decimalColumns = [],
+}: XLSXExportOptions): void {
+  const safeSheetName =
+    sheetName.replace(/[\\/*?:[\]]/g, '').trim().slice(0, 31) || 'Sheet1';
+
+  const aoa: (string | number)[][] = [];
+  for (const line of titleLines) {
+    aoa.push([line]);
+  }
+  if (titleLines.length > 0) {
+    aoa.push([]);
+  }
+
+  const headerRowIndex = aoa.length;
+  aoa.push(headers);
+  for (const r of rows) {
+    aoa.push(r);
+  }
+  const totalsRowIndex = totalsRow ? aoa.length : -1;
+  if (totalsRow) {
+    aoa.push(totalsRow);
+  }
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+
+  // Apply numeric display formats for Excel formulas/sorting compatibility
+  const intSet = new Set(integerColumns);
+  const decSet = new Set(decimalColumns);
+  const firstDataRow = headerRowIndex + 1;
+  const lastDataRow = totalsRow ? totalsRowIndex : aoa.length - 1;
+
+  for (let r = firstDataRow; r <= lastDataRow; r++) {
+    for (let c = 0; c < headers.length; c++) {
+      const ref = XLSX.utils.encode_cell({ r, c });
+      const cell = ws[ref];
+      if (!cell || typeof cell.v !== 'number') continue;
+      if (intSet.has(c)) cell.z = '#,##0';
+      else if (decSet.has(c)) cell.z = '#,##0.##';
+    }
+  }
+
+  // Merge title rows across all table columns
+  if (titleLines.length > 0 && headers.length > 1) {
+    ws['!merges'] = titleLines.map((_, idx) => ({
+      s: { r: idx, c: 0 },
+      e: { r: idx, c: headers.length - 1 },
+    }));
+  }
+
+  // Compute readable column widths
+  ws['!cols'] = headers.map((h, c) => {
+    let maxLen = String(h).length;
+    for (const r of rows) {
+      const val = r[c];
+      if (val !== undefined && val !== null) {
+        const len = typeof val === 'number' ? val.toLocaleString('en-US').length : String(val).length;
+        if (len > maxLen) maxLen = len;
+      }
+    }
+    if (totalsRow && totalsRow[c] !== undefined && totalsRow[c] !== null) {
+      const val = totalsRow[c];
+      const len = typeof val === 'number' ? val.toLocaleString('en-US').length : String(val).length;
+      if (len > maxLen) maxLen = len;
+    }
+    return { wch: Math.min(Math.max(maxLen + 3, 10), 34) };
+  });
+
+  // Freeze header row for easy scrolling in Excel
+  ws['!freeze'] = { xSplit: 1, ySplit: headerRowIndex + 1 };
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, safeSheetName);
+  XLSX.writeFile(wb, filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`);
+}
+
 export type ParsedEmployeeInput = Omit<Employee, 'id' | 'createdAt' | 'updatedAt'>;
 
 /**

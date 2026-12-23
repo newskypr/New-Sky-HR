@@ -13,7 +13,8 @@ import {
   saveEomRecord,
   updateUserByDirector,
 } from '../services/firestoreService';
-import { FieldLabel, Modal, STATUS_TEXT_COLOR, inputCls, selectCls } from './UI';
+import { FieldLabel, Modal, StatusBadge, inputCls, selectCls } from './UI';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface EomViewProps {
   adminUid: string;
@@ -30,6 +31,7 @@ export const EmployeeOfTheMonthView: React.FC<EomViewProps> = ({
   records,
   notify,
 }) => {
+  const { t } = useLanguage();
   const cycle = getPayrollCycle(monthKey);
   const [modalOpen, setModalOpen] = useState(false);
   const [empId, setEmpId] = useState('');
@@ -65,37 +67,35 @@ export const EmployeeOfTheMonthView: React.FC<EomViewProps> = ({
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 no-print">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">
-            Employee of the Month Evaluation — {cycle.label}
+          <h2 className="text-base font-bold text-[#0F3D6E]">
+            {t('eomTitle')} — {cycle.label}
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Scored out of 100 (25 points each across four criteria)
-          </p>
+          <p className="text-xs text-slate-500 mt-0.5">{t('eomSub')}</p>
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 text-sm font-medium text-slate-700 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 active:scale-95 px-3.5 py-2 text-sm font-semibold text-slate-700 cursor-pointer transition-all"
           >
             <Printer className="h-4 w-4" />
-            <span>Print Report</span>
+            <span>{t('printReport')}</span>
           </button>
           <button
             type="button"
             onClick={() => openEvaluate()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-900 hover:bg-blue-800 px-3.5 py-2 text-sm font-medium text-white cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F3D6E] hover:bg-[#0c3158] active:scale-95 px-3.5 py-2 text-sm font-semibold text-white cursor-pointer transition-all"
           >
             <Save className="h-4 w-4" />
-            <span>Evaluate Employee</span>
+            <span>{t('evaluateEmployee')}</span>
           </button>
         </div>
       </div>
 
       {winner && (
-        <div className="rounded-xl border border-sky-200 bg-sky-50 p-5 flex items-center justify-between gap-4 print-avoid-break">
+        <div className="rounded-2xl border border-[#0EA5E9]/30 bg-sky-50 p-5 flex items-center justify-between gap-4 print-avoid-break shadow-xs">
           <div className="flex items-center gap-4">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-900 text-white shrink-0">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#0F3D6E] text-white shrink-0">
               <Award className="h-6 w-6" />
             </div>
             <div>
@@ -117,7 +117,7 @@ export const EmployeeOfTheMonthView: React.FC<EomViewProps> = ({
         </div>
       )}
 
-      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <div className="card-elevated overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs sm:text-sm">
             <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
@@ -282,6 +282,7 @@ export const UserManagementView: React.FC<UserManagementProps> = ({
   currentUid,
   notify,
 }) => {
+  const { t, tStatus } = useLanguage();
   const handlePatch = async (
     target: UserProfile,
     patch: Partial<{ role: UserRole; status: UserStatus; employeeId: string }>,
@@ -296,31 +297,26 @@ export const UserManagementView: React.FC<UserManagementProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <div className="card-elevated overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200">
-          <h2 className="text-base font-semibold text-slate-900">
-            User Management (Director Approval Gate)
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Approve or reject newly registered accounts, assign roles, and link Gmail profiles to
-            employee records.
-          </p>
+          <h2 className="text-base font-bold text-[#0F3D6E]">{t('userMgmtTitle')}</h2>
+          <p className="text-xs text-slate-500 mt-0.5">{t('userMgmtSub')}</p>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs sm:text-sm">
-            <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+            <thead className="bg-slate-50/90 border-b border-slate-200 text-xs text-slate-600">
               <tr>
-                <th className="px-4 py-3 font-semibold">User</th>
-                <th className="px-3 py-3 font-semibold">Status</th>
-                <th className="px-3 py-3 font-semibold">Role</th>
-                <th className="px-3 py-3 font-semibold">Linked Employee</th>
-                <th className="px-4 py-3 font-semibold text-right">Actions</th>
+                <th className="px-4 py-3 font-semibold">{t('userCol')}</th>
+                <th className="px-3 py-3 font-semibold">{t('colStatus')}</th>
+                <th className="px-3 py-3 font-semibold">{t('roleCol')}</th>
+                <th className="px-3 py-3 font-semibold">{t('linkedEmployeeCol')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{t('actionsCol')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {users.map((u) => (
-                <tr key={u.uid} className="hover:bg-slate-50">
+                <tr key={u.uid} className="hover:bg-slate-50/80">
                   <td className="px-4 py-3">
                     <div className="font-semibold text-slate-900">
                       {u.displayName} {u.uid === currentUid ? '(You)' : ''}
@@ -328,9 +324,7 @@ export const UserManagementView: React.FC<UserManagementProps> = ({
                     <div className="text-xs font-mono text-slate-500">{u.email}</div>
                   </td>
                   <td className="px-3 py-3">
-                    <span className={`text-xs font-semibold capitalize ${STATUS_TEXT_COLOR[u.status]}`}>
-                      {u.status}
-                    </span>
+                    <StatusBadge status={u.status} label={tStatus(u.status)} />
                   </td>
                   <td className="px-3 py-3">
                     <select
@@ -341,6 +335,7 @@ export const UserManagementView: React.FC<UserManagementProps> = ({
                     >
                       <option value="staff">Staff</option>
                       <option value="hr">HR</option>
+                      <option value="admin">Admin</option>
                       <option value="director">Director</option>
                     </select>
                   </td>
@@ -365,20 +360,20 @@ export const UserManagementView: React.FC<UserManagementProps> = ({
                           <button
                             type="button"
                             onClick={() => handlePatch(u, { status: 'approved' })}
-                            className="inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1.5 text-xs font-medium text-white cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:scale-95 px-2.5 py-1.5 text-xs font-semibold text-white cursor-pointer transition-all"
                           >
                             <Check className="h-3.5 w-3.5" />
-                            <span>Approve</span>
+                            <span>{t('approveBtn')}</span>
                           </button>
                         )}
                         {u.status !== 'rejected' && (
                           <button
                             type="button"
                             onClick={() => handlePatch(u, { status: 'rejected' })}
-                            className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-white hover:bg-red-50 px-2.5 py-1.5 text-xs font-medium text-red-700 cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 active:scale-95 px-2.5 py-1.5 text-xs font-semibold text-rose-700 cursor-pointer transition-all"
                           >
                             <X className="h-3.5 w-3.5" />
-                            <span>Reject</span>
+                            <span>{t('rejectBtn')}</span>
                           </button>
                         )}
                       </div>

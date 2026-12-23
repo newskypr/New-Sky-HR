@@ -20,7 +20,7 @@
         "email": { "type": "string", "format": "email", "maxLength": 180 },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "photoURL": { "type": "string", "maxLength": 500 },
-        "role": { "type": "string", "enum": ["director", "hr", "staff"] },
+        "role": { "type": "string", "enum": ["director", "admin", "hr", "staff"] },
         "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
         "employeeId": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },

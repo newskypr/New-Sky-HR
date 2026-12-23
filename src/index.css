@@ -1,18 +1,24 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "Inter", "Noto Sans Myanmar", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
-  --color-navy-950: #0f1f4b;
-  --color-navy-900: #1e3a8a;
-  --color-navy-800: #1d4ed8;
-  --color-sky-brand: #38bdf8;
+  --color-brand: #0f3d6e;
+  --color-brand-dark: #0a2a4d;
+  --color-brand-light: #17528f;
+  --color-accent: #0ea5e9;
+  --color-surface: #f8fafc;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    background-color: #f8fafc;
+  }
+
+  html[lang="my"] body {
+    line-height: 1.6;
   }
 
   .tabular-nums {
@@ -23,6 +29,14 @@
 /* Smooth safe-area bottom padding on mobile PWAs */
 .pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Soft modern corporate card elevation */
+.card-elevated {
+  background-color: #ffffff;
+  border: 1px solid rgb(226 232 240 / 0.85);
+  border-radius: 1rem;
+  box-shadow: 0 1px 2px 0 rgb(15 61 110 / 0.04), 0 4px 14px -4px rgb(15 61 110 / 0.05);
 }
 
 /* A4 Print Layout */

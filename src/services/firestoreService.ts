@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -12,9 +13,17 @@ import {
   where,
   limit,
   onSnapshot,
+  type Firestore,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db as firestoreDb, handleFirestoreError, OperationType } from '../firebase';
+
+function requireDb(): Firestore {
+  if (!firestoreDb) {
+    throw new Error('Firestore is not initialized. Check Firebase configuration.');
+  }
+  return firestoreDb;
+}
 import type {
   AttendanceConfirmation,
   AttendanceRecord,
@@ -43,9 +52,34 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): Record<strin
   return out;
 }
 
-const BOOTSTRAP_EMAIL = 'newsky.daily.job@gmail.com';
+export function normalizeUserRole(raw: unknown): UserRole {
+  const val = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (val === 'director' || val === 'admin' || val === 'hr' || val === 'staff') {
+    return val;
+  }
+  return 'staff';
+}
 
-// ---------- User Profile & First-User Bootstrap ----------
+export function normalizeUserStatus(raw: unknown): UserStatus {
+  const val = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (val === 'approved' || val === 'pending' || val === 'rejected') {
+    return val;
+  }
+  return 'pending';
+}
+
+function hydrateUserProfile(raw: Partial<UserProfile>, fallbackUid: string, fallbackEmail: string, fallbackName: string): UserProfile {
+  return {
+    ...raw,
+    uid: typeof raw.uid === 'string' && raw.uid.trim() ? raw.uid : fallbackUid,
+    email: typeof raw.email === 'string' && raw.email.trim() ? raw.email.trim().toLowerCase() : fallbackEmail,
+    displayName: typeof raw.displayName === 'string' && raw.displayName.trim() ? raw.displayName : fallbackName,
+    role: normalizeUserRole(raw.role),
+    status: normalizeUserStatus(raw.status),
+  };
+}
+
+// ---------- User Profile (Strict Default: staff / pending) ----------
 export async function ensureUserProfile(authUser: {
   uid: string;
   email: string | null;
@@ -56,53 +90,59 @@ export async function ensureUserProfile(authUser: {
   const uid = authUser.uid;
   const email = (authUser.email || '').trim().toLowerCase();
   const displayName = (authUser.displayName || email.split('@')[0] || 'New Sky Staff').slice(0, 120);
-  const userRef = doc(db, 'users', uid);
+  const database = requireDb();
+  const userRef = doc(database, 'users', uid);
 
   try {
+    // 1. Primary lookup: users/{uid}
     const snap = await getDoc(userRef);
     if (snap.exists()) {
-      return snap.data() as UserProfile;
+      return hydrateUserProfile(snap.data() as Partial<UserProfile>, uid, email, displayName);
     }
 
-    // Check first-user bootstrap sentinel
-    const bootstrapRef = doc(db, 'meta', 'bootstrap');
-    let isFirstUser = false;
-    try {
-      const bSnap = await getDoc(bootstrapRef);
-      isFirstUser = !bSnap.exists();
-    } catch {
-      isFirstUser = false;
+    // 2. Fallback lookup: existing user record matching verified email (read-only, never escalates)
+    if (authUser.emailVerified && email) {
+      try {
+        const emailQuery = query(
+          collection(database, 'users'),
+          where('email', '==', email),
+          limit(1),
+        );
+        const qs = await getDocs(emailQuery);
+        if (!qs.empty) {
+          const matched = qs.docs[0];
+          return hydrateUserProfile(matched.data() as Partial<UserProfile>, matched.id, email, displayName);
+        }
+      } catch {
+        // Proceed to create strict pending staff profile if email lookup is unavailable
+      }
     }
 
-    const isBootstrapEmail = authUser.emailVerified && email === BOOTSTRAP_EMAIL;
-    const becomeDirector = isFirstUser || isBootstrapEmail;
-
+    // 3. New / unrecognized accounts ALWAYS default to role='staff' and status='pending'
     const profileData = stripUndefined({
       uid,
       email,
       displayName,
       photoURL: authUser.photoURL || undefined,
-      role: (becomeDirector ? 'director' : 'staff') as UserRole,
-      status: (becomeDirector ? 'approved' : 'pending') as UserStatus,
+      role: 'staff' as UserRole,
+      status: 'pending' as UserStatus,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
 
-    if (isFirstUser) {
-      const batch = writeBatch(db);
-      batch.set(bootstrapRef, {
-        firstDirectorUid: uid,
-        firstDirectorEmail: email,
-        createdAt: serverTimestamp(),
-      });
-      batch.set(userRef, profileData);
-      await batch.commit();
-    } else {
-      await setDoc(userRef, profileData);
-    }
-
+    await setDoc(userRef, profileData);
     const createdSnap = await getDoc(userRef);
-    return createdSnap.data() as UserProfile;
+    if (createdSnap.exists()) {
+      return hydrateUserProfile(createdSnap.data() as Partial<UserProfile>, uid, email, displayName);
+    }
+    return {
+      uid,
+      email,
+      displayName,
+      photoURL: authUser.photoURL || undefined,
+      role: 'staff',
+      status: 'pending',
+    };
   } catch (err) {
     throw handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
   }
@@ -114,8 +154,15 @@ export function subscribeUserProfile(
   onError?: (err: Error) => void,
 ): Unsubscribe {
   return onSnapshot(
-    doc(db, 'users', uid),
-    (snap) => onData(snap.exists() ? (snap.data() as UserProfile) : null),
+    doc(requireDb(), 'users', uid),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      const raw = snap.data() as Partial<UserProfile>;
+      onData(hydrateUserProfile(raw, uid, raw.email || '', raw.displayName || 'New Sky Staff'));
+    },
     (err) => {
       const wrapped = handleFirestoreError(err, OperationType.GET, `users/${uid}`);
       onError?.(wrapped);
@@ -125,8 +172,14 @@ export function subscribeUserProfile(
 
 export function subscribeAllUsers(onData: (users: UserProfile[]) => void): Unsubscribe {
   return onSnapshot(
-    query(collection(db, 'users'), limit(200)),
-    (snap) => onData(snap.docs.map((d) => d.data() as UserProfile)),
+    query(collection(requireDb(), 'users'), limit(200)),
+    (snap) =>
+      onData(
+        snap.docs.map((d) => {
+          const raw = d.data() as Partial<UserProfile>;
+          return hydrateUserProfile(raw, d.id, raw.email || '', raw.displayName || 'New Sky Staff');
+        }),
+      ),
     (err) => handleFirestoreError(err, OperationType.LIST, 'users'),
   );
 }
@@ -137,9 +190,11 @@ export async function updateUserByDirector(
 ): Promise<void> {
   try {
     await updateDoc(
-      doc(db, 'users', targetUid),
+      doc(requireDb(), 'users', targetUid),
       stripUndefined({
         ...patch,
+        ...(patch.role !== undefined ? { role: normalizeUserRole(patch.role) } : {}),
+        ...(patch.status !== undefined ? { status: normalizeUserStatus(patch.status) } : {}),
         updatedAt: serverTimestamp(),
       }),
     );
@@ -156,8 +211,8 @@ export function subscribeEmployees(
 ): Unsubscribe {
   const email = userEmail.trim().toLowerCase();
   const q = isAdmin
-    ? query(collection(db, 'employees'), limit(300))
-    : query(collection(db, 'employees'), where('email', '==', email), limit(10));
+    ? query(collection(requireDb(), 'employees'), limit(300))
+    : query(collection(requireDb(), 'employees'), where('email', '==', email), limit(10));
   return onSnapshot(
     q,
     (snap) =>
@@ -177,8 +232,8 @@ export function subscribeCheckInOut(
 ): Unsubscribe {
   const email = userEmail.trim().toLowerCase();
   const q = isAdmin
-    ? query(collection(db, 'checkInOut'), limit(1000))
-    : query(collection(db, 'checkInOut'), where('employeeEmail', '==', email), limit(500));
+    ? query(collection(requireDb(), 'checkInOut'), limit(1000))
+    : query(collection(requireDb(), 'checkInOut'), where('employeeEmail', '==', email), limit(500));
   return onSnapshot(
     q,
     (snap) =>
@@ -198,8 +253,8 @@ export function subscribeAttendance(
 ): Unsubscribe {
   const email = userEmail.trim().toLowerCase();
   const q = isAdmin
-    ? query(collection(db, 'attendance'), limit(1500))
-    : query(collection(db, 'attendance'), where('employeeEmail', '==', email), limit(500));
+    ? query(collection(requireDb(), 'attendance'), limit(1500))
+    : query(collection(requireDb(), 'attendance'), where('employeeEmail', '==', email), limit(500));
   return onSnapshot(
     q,
     (snap) =>
@@ -215,8 +270,8 @@ export function subscribeLeaveRequests(
 ): Unsubscribe {
   const email = userEmail.trim().toLowerCase();
   const q = isAdmin
-    ? query(collection(db, 'leaveRequests'), limit(500))
-    : query(collection(db, 'leaveRequests'), where('employeeEmail', '==', email), limit(200));
+    ? query(collection(requireDb(), 'leaveRequests'), limit(500))
+    : query(collection(requireDb(), 'leaveRequests'), where('employeeEmail', '==', email), limit(200));
   return onSnapshot(
     q,
     (snap) =>
@@ -236,8 +291,8 @@ export function subscribeOTClaims(
 ): Unsubscribe {
   const email = userEmail.trim().toLowerCase();
   const q = isAdmin
-    ? query(collection(db, 'otClaims'), limit(500))
-    : query(collection(db, 'otClaims'), where('employeeEmail', '==', email), limit(200));
+    ? query(collection(requireDb(), 'otClaims'), limit(500))
+    : query(collection(requireDb(), 'otClaims'), where('employeeEmail', '==', email), limit(200));
   return onSnapshot(
     q,
     (snap) =>
@@ -252,7 +307,7 @@ export function subscribeOTClaims(
 
 export function subscribeHolidays(onData: (rows: HolidayRecord[]) => void): Unsubscribe {
   return onSnapshot(
-    query(collection(db, 'holidays'), limit(200)),
+    query(collection(requireDb(), 'holidays'), limit(200)),
     (snap) =>
       onData(
         snap.docs
@@ -270,9 +325,9 @@ export function subscribeConfirmations(
 ): Unsubscribe {
   const email = userEmail.trim().toLowerCase();
   const q = isAdmin
-    ? query(collection(db, 'attendanceConfirmations'), limit(500))
+    ? query(collection(requireDb(), 'attendanceConfirmations'), limit(500))
     : query(
-        collection(db, 'attendanceConfirmations'),
+        collection(requireDb(), 'attendanceConfirmations'),
         where('employeeEmail', '==', email),
         limit(100),
       );
@@ -291,7 +346,7 @@ export function subscribeConfirmations(
 
 export function subscribePayrollRuns(onData: (rows: PayrollRun[]) => void): Unsubscribe {
   return onSnapshot(
-    query(collection(db, 'payrollRuns'), limit(60)),
+    query(collection(requireDb(), 'payrollRuns'), limit(60)),
     (snap) => onData(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PayrollRun, 'id'>) }))),
     (err) => handleFirestoreError(err, OperationType.LIST, 'payrollRuns'),
   );
@@ -304,9 +359,9 @@ export function subscribePayslips(
 ): Unsubscribe {
   const email = userEmail.trim().toLowerCase();
   const q = isAdmin
-    ? query(collection(db, 'payslips'), limit(1000))
+    ? query(collection(requireDb(), 'payslips'), limit(1000))
     : query(
-        collection(db, 'payslips'),
+        collection(requireDb(), 'payslips'),
         where('employeeEmail', '==', email),
         where('status', '==', 'approved'),
         limit(60),
@@ -320,7 +375,7 @@ export function subscribePayslips(
 
 export function subscribeEomRecords(onData: (rows: EmployeeOfTheMonthRecord[]) => void): Unsubscribe {
   return onSnapshot(
-    query(collection(db, 'employeeOfTheMonth'), limit(300)),
+    query(collection(requireDb(), 'employeeOfTheMonth'), limit(300)),
     (snap) =>
       onData(
         snap.docs.map((d) => ({
@@ -334,7 +389,7 @@ export function subscribeEomRecords(onData: (rows: EmployeeOfTheMonthRecord[]) =
 
 export function subscribeSettings(onData: (settings: { calendarId?: string; seededEmployees?: boolean }) => void): Unsubscribe {
   return onSnapshot(
-    doc(db, 'settings', 'app'),
+    doc(requireDb(), 'settings', 'app'),
     (snap) => onData(snap.exists() ? (snap.data() as { calendarId?: string; seededEmployees?: boolean }) : {}),
     () => onData({}),
   );
@@ -343,7 +398,7 @@ export function subscribeSettings(onData: (settings: { calendarId?: string; seed
 export async function saveAppCalendarId(calendarId: string, uid: string): Promise<void> {
   try {
     await setDoc(
-      doc(db, 'settings', 'app'),
+      doc(requireDb(), 'settings', 'app'),
       {
         calendarId: calendarId.trim().slice(0, 240),
         updatedAt: serverTimestamp(),
@@ -365,7 +420,7 @@ export async function resetConfirmationIfAdminEdits(
   adminUid: string,
 ): Promise<void> {
   const confId = sanitizeDocId(`${monthKey}_${employeeId}`);
-  const ref = doc(db, 'attendanceConfirmations', confId);
+  const ref = doc(requireDb(), 'attendanceConfirmations', confId);
   try {
     const snap = await getDoc(ref);
     if (!snap.exists()) return;
@@ -386,9 +441,9 @@ export async function resetConfirmationIfAdminEdits(
 // ---------- Seed 8 Myanmar Staff & Holidays (Idempotent, explicit user action) ----------
 export async function seedSampleCompanyData(uid: string): Promise<void> {
   try {
-    const batch = writeBatch(db);
+    const batch = writeBatch(requireDb());
     for (const emp of SAMPLE_MYANMAR_EMPLOYEES) {
-      const ref = doc(db, 'employees', emp.id);
+      const ref = doc(requireDb(), 'employees', emp.id);
       batch.set(
         ref,
         stripUndefined({
@@ -413,7 +468,7 @@ export async function seedSampleCompanyData(uid: string): Promise<void> {
       );
     }
     for (const h of SAMPLE_HOLIDAYS) {
-      const ref = doc(db, 'holidays', h.date);
+      const ref = doc(requireDb(), 'holidays', h.date);
       batch.set(ref, {
         date: h.date,
         monthKey: getMonthKeyForDate(h.date),
@@ -427,7 +482,7 @@ export async function seedSampleCompanyData(uid: string): Promise<void> {
       });
     }
     batch.set(
-      doc(db, 'settings', 'app'),
+      doc(requireDb(), 'settings', 'app'),
       {
         seededEmployees: true,
         updatedAt: serverTimestamp(),
@@ -467,11 +522,11 @@ export async function saveEmployee(
   });
   try {
     if (existingId) {
-      await updateDoc(doc(db, 'employees', existingId), payload);
+      await updateDoc(doc(requireDb(), 'employees', existingId), payload);
       return existingId;
     }
     const id = sanitizeDocId(`emp_${data.name.toLowerCase().replace(/\s+/g, '_')}_${Date.now().toString(36)}`);
-    await setDoc(doc(db, 'employees', id), { ...payload, createdAt: serverTimestamp() });
+    await setDoc(doc(requireDb(), 'employees', id), { ...payload, createdAt: serverTimestamp() });
     return id;
   } catch (err) {
     throw handleFirestoreError(err, existingId ? OperationType.UPDATE : OperationType.CREATE, 'employees');
@@ -480,7 +535,7 @@ export async function saveEmployee(
 
 export async function deleteEmployee(id: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'employees', id));
+    await deleteDoc(doc(requireDb(), 'employees', id));
   } catch (err) {
     throw handleFirestoreError(err, OperationType.DELETE, `employees/${id}`);
   }
@@ -493,7 +548,7 @@ export async function saveCheckInOut(
   triggerAdminReset = false,
 ): Promise<void> {
   const docId = existingId || sanitizeDocId(`${data.date}_${data.employeeId}`);
-  const ref = doc(db, 'checkInOut', docId);
+  const ref = doc(requireDb(), 'checkInOut', docId);
   const payload = stripUndefined({
     employeeId: data.employeeId,
     employeeEmail: data.employeeEmail.trim().toLowerCase(),
@@ -535,7 +590,7 @@ export async function saveCheckInOut(
     // Keep attendance record synced on staff Check-In if none exists yet
     if (data.source === 'staff' && data.checkInTime) {
       const attId = sanitizeDocId(`${data.date}_${data.employeeId}`);
-      const attRef = doc(db, 'attendance', attId);
+      const attRef = doc(requireDb(), 'attendance', attId);
       const attSnap = await getDoc(attRef);
       if (!attSnap.exists()) {
         await setDoc(attRef, {
@@ -568,7 +623,7 @@ export async function saveCheckInOut(
 
 export async function deleteCheckInOut(entry: CheckInOutEntry, adminUid: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'checkInOut', entry.id));
+    await deleteDoc(doc(requireDb(), 'checkInOut', entry.id));
     await resetConfirmationIfAdminEdits(
       entry.monthKey,
       entry.employeeId,
@@ -587,7 +642,7 @@ export async function saveAttendanceRecord(
   triggerAdminReset = true,
 ): Promise<void> {
   const docId = sanitizeDocId(`${data.date}_${data.employeeId}`);
-  const ref = doc(db, 'attendance', docId);
+  const ref = doc(requireDb(), 'attendance', docId);
   const payload = stripUndefined({
     employeeId: data.employeeId,
     employeeEmail: data.employeeEmail.trim().toLowerCase(),
@@ -645,9 +700,9 @@ export async function saveLeaveRequest(
   });
   try {
     if (existingId) {
-      await updateDoc(doc(db, 'leaveRequests', existingId), payload);
+      await updateDoc(doc(requireDb(), 'leaveRequests', existingId), payload);
     } else {
-      await addDoc(collection(db, 'leaveRequests'), { ...payload, createdAt: serverTimestamp() });
+      await addDoc(collection(requireDb(), 'leaveRequests'), { ...payload, createdAt: serverTimestamp() });
     }
     if (triggerAdminReset) {
       await resetConfirmationIfAdminEdits(
@@ -665,7 +720,7 @@ export async function saveLeaveRequest(
 
 export async function deleteLeaveRequest(entry: LeaveRequest, adminUid: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'leaveRequests', entry.id));
+    await deleteDoc(doc(requireDb(), 'leaveRequests', entry.id));
     await resetConfirmationIfAdminEdits(
       entry.monthKey,
       entry.employeeId,
@@ -702,9 +757,9 @@ export async function saveOTClaim(
   });
   try {
     if (existingId) {
-      await updateDoc(doc(db, 'otClaims', existingId), payload);
+      await updateDoc(doc(requireDb(), 'otClaims', existingId), payload);
     } else {
-      await addDoc(collection(db, 'otClaims'), { ...payload, createdAt: serverTimestamp() });
+      await addDoc(collection(requireDb(), 'otClaims'), { ...payload, createdAt: serverTimestamp() });
     }
     if (triggerAdminReset) {
       await resetConfirmationIfAdminEdits(
@@ -722,7 +777,7 @@ export async function saveOTClaim(
 
 export async function deleteOTClaim(entry: OTClaim, adminUid: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'otClaims', entry.id));
+    await deleteDoc(doc(requireDb(), 'otClaims', entry.id));
     await resetConfirmationIfAdminEdits(
       entry.monthKey,
       entry.employeeId,
@@ -739,7 +794,7 @@ export async function deleteOTClaim(entry: OTClaim, adminUid: string): Promise<v
 export async function saveHoliday(
   data: Omit<HolidayRecord, 'id' | 'createdAt' | 'updatedAt'>,
 ): Promise<void> {
-  const ref = doc(db, 'holidays', data.date);
+  const ref = doc(requireDb(), 'holidays', data.date);
   const payload = stripUndefined({
     date: data.date,
     monthKey: data.monthKey,
@@ -766,7 +821,7 @@ export async function saveHoliday(
 
 export async function deleteHoliday(date: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'holidays', date));
+    await deleteDoc(doc(requireDb(), 'holidays', date));
   } catch (err) {
     throw handleFirestoreError(err, OperationType.DELETE, `holidays/${date}`);
   }
@@ -784,7 +839,7 @@ export async function saveAttendanceConfirmation(params: {
   uid: string;
 }): Promise<void> {
   const confId = sanitizeDocId(`${params.monthKey}_${params.employeeId}`);
-  const ref = doc(db, 'attendanceConfirmations', confId);
+  const ref = doc(requireDb(), 'attendanceConfirmations', confId);
   try {
     await setDoc(
       ref,
@@ -820,7 +875,7 @@ export async function savePayrollRunAndPayslips(params: {
   checkedBy?: string;
   approvedBy?: string;
 }): Promise<void> {
-  const runRef = doc(db, 'payrollRuns', params.monthKey);
+  const runRef = doc(requireDb(), 'payrollRuns', params.monthKey);
   try {
     const existing = await getDoc(runRef);
     const totalBasic = params.rows.reduce((s, r) => s + r.basicSalary, 0);
@@ -860,7 +915,7 @@ export async function savePayrollRunAndPayslips(params: {
       ...(existing.exists() ? {} : { createdAt: serverTimestamp() }),
     });
 
-    const batch = writeBatch(db);
+    const batch = writeBatch(requireDb());
     if (existing.exists()) {
       batch.update(runRef, runPayload);
     } else {
@@ -870,7 +925,7 @@ export async function savePayrollRunAndPayslips(params: {
     for (const row of params.rows) {
       const slipId = sanitizeDocId(`${params.monthKey}_${row.employeeId}`);
       batch.set(
-        doc(db, 'payslips', slipId),
+        doc(requireDb(), 'payslips', slipId),
         stripUndefined({
           monthKey: row.monthKey,
           employeeId: row.employeeId,
@@ -925,7 +980,7 @@ export async function saveEomRecord(
   data: Omit<EmployeeOfTheMonthRecord, 'id' | 'createdAt' | 'updatedAt'>,
 ): Promise<void> {
   const docId = sanitizeDocId(`${data.monthKey}_${data.employeeId}`);
-  const ref = doc(db, 'employeeOfTheMonth', docId);
+  const ref = doc(requireDb(), 'employeeOfTheMonth', docId);
   try {
     const snap = await getDoc(ref);
     const totalScore = Math.min(
@@ -960,7 +1015,7 @@ export async function saveEomRecord(
 
 export async function deleteEomRecord(id: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'employeeOfTheMonth', id));
+    await deleteDoc(doc(requireDb(), 'employeeOfTheMonth', id));
   } catch (err) {
     throw handleFirestoreError(err, OperationType.DELETE, `employeeOfTheMonth/${id}`);
   }

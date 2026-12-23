@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { Download, Printer, Lock, Send, Save } from 'lucide-react';
+import { Download, FileSpreadsheet, Printer, Lock, Send, Save } from 'lucide-react';
 import type { ComputedPayrollRow, PayrollRun, PayrollStatus, UserRole } from '../types';
 import { formatMMK, formatNumber, getPayrollCycle } from '../utils/payroll';
-import { downloadCSV } from '../utils/csv';
+import { downloadCSV, downloadXLSX } from '../utils/csv';
 import { savePayrollRunAndPayslips } from '../services/firestoreService';
-import { STATUS_TEXT_COLOR } from './UI';
+import { useLanguage } from '../contexts/LanguageContext';
+import { StatusBadge } from './UI';
 
 interface PayrollViewProps {
   role: UserRole;
@@ -27,11 +28,12 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   onGazetteOverrideChange,
   notify,
 }) => {
+  const { t, tStatus } = useLanguage();
   const cycle = getPayrollCycle(monthKey);
   const [busy, setBusy] = useState(false);
 
   const runStatus: PayrollStatus = payrollRun?.status || 'draft';
-  const isLocked = runStatus === 'approved' && role !== 'director';
+  const isLocked = runStatus === 'approved' && role !== 'director' && role !== 'admin';
 
   const totals = rows.reduce(
     (acc, r) => ({
@@ -74,64 +76,109 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     }
   };
 
+  const payrollHeaders = [
+    'Employee',
+    'Department',
+    'Status',
+    'Cycle Days',
+    'Actual Worked',
+    'Basic Salary',
+    'Daily Rate',
+    'OT Hours',
+    'OT Pay',
+    'Gazette Days',
+    'Gazette Pay',
+    'Travel Allowance',
+    'Attendance Allowance',
+    'Other Allowance',
+    'Adjust Plus',
+    'Total Allowances',
+    'Late1',
+    'Late2',
+    'Late3',
+    'Late Deduction',
+    'WPL Days',
+    'WPL Deduction',
+    'Total Deductions',
+    'Net Salary (MMK)',
+    'Confirmation',
+  ];
+
+  const buildPayrollExportRows = (): (string | number)[][] =>
+    rows.map((r) => [
+      r.employeeName,
+      r.department,
+      r.employeeStatus,
+      r.cycleDays,
+      r.actualWorkingDays,
+      r.basicSalary,
+      r.dailyRate,
+      r.otHours,
+      r.otPay,
+      r.gazetteDays,
+      r.gazettePay,
+      r.travelAllowance,
+      r.attendanceAllowance,
+      r.otherAllowance,
+      r.adjustPlus,
+      r.totalAllowances,
+      r.late1,
+      r.late2,
+      r.late3,
+      r.lateDeduction,
+      r.wplDays,
+      r.wplDeduction,
+      r.totalDeductions,
+      r.netSalary,
+      r.confirmationStatus,
+    ]);
+
   const handleExportCSV = () => {
-    downloadCSV(
-      `NewSky_Payroll_${monthKey}.csv`,
-      [
-        'Employee',
-        'Department',
-        'Status',
-        'Cycle Days',
-        'Actual Worked',
-        'Basic Salary',
-        'Daily Rate',
-        'OT Hours',
-        'OT Pay',
-        'Gazette Days',
-        'Gazette Pay',
-        'Travel Allowance',
-        'Attendance Allowance',
-        'Other Allowance',
-        'Adjust Plus',
-        'Total Allowances',
-        'Late1',
-        'Late2',
-        'Late3',
-        'Late Deduction',
-        'WPL Days',
-        'WPL Deduction',
-        'Total Deductions',
-        'Net Salary (MMK)',
-        'Confirmation',
+    downloadCSV(`NewSky_Payroll_${monthKey}.csv`, payrollHeaders, buildPayrollExportRows());
+  };
+
+  const handleExportExcel = () => {
+    const sum = (fn: (r: ComputedPayrollRow) => number) => rows.reduce((acc, r) => acc + fn(r), 0);
+    downloadXLSX({
+      filename: `NewSky_Payroll_${monthKey}.xlsx`,
+      sheetName: `Payroll ${monthKey}`,
+      titleLines: [
+        'New Sky Travel & Tours Company — Monthly Payroll Sheet (MMK)',
+        `${cycle.label} · Cycle ${cycle.startDate} to ${cycle.endDate} (${cycle.cycleDays} days) · Status: ${runStatus.replace('_', ' ').toUpperCase()}`,
       ],
-      rows.map((r) => [
-        r.employeeName,
-        r.department,
-        r.employeeStatus,
-        r.cycleDays,
-        r.actualWorkingDays,
-        r.basicSalary,
-        r.dailyRate,
-        r.otHours,
-        r.otPay,
-        r.gazetteDays,
-        r.gazettePay,
-        r.travelAllowance,
-        r.attendanceAllowance,
-        r.otherAllowance,
-        r.adjustPlus,
-        r.totalAllowances,
-        r.late1,
-        r.late2,
-        r.late3,
-        r.lateDeduction,
-        r.wplDays,
-        r.wplDeduction,
-        r.totalDeductions,
-        r.netSalary,
-        r.confirmationStatus,
-      ]),
-    );
+      headers: payrollHeaders,
+      rows: buildPayrollExportRows(),
+      totalsRow: [
+        `TOTAL (${rows.length} staff)`,
+        '',
+        '',
+        '',
+        sum((r) => r.actualWorkingDays),
+        totals.basic,
+        '',
+        sum((r) => r.otHours),
+        totals.ot,
+        sum((r) => r.gazetteDays),
+        totals.gazette,
+        totals.travel,
+        totals.att,
+        sum((r) => r.otherAllowance),
+        sum((r) => r.adjustPlus),
+        totals.allowances,
+        sum((r) => r.late1),
+        sum((r) => r.late2),
+        sum((r) => r.late3),
+        sum((r) => r.lateDeduction),
+        sum((r) => r.wplDays),
+        sum((r) => r.wplDeduction),
+        totals.deductions,
+        totals.net,
+        '',
+      ],
+      integerColumns: [3, 5, 6, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23],
+      decimalColumns: [4, 7, 9, 20],
+    });
+    notify(`Exported NewSky_Payroll_${monthKey}.xlsx`);
   };
 
   return (
@@ -146,44 +193,50 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
       </div>
 
       {/* Action Toolbar */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 no-print">
-        <div className="flex flex-wrap items-center gap-3 text-sm">
-          <span className="text-slate-500">Workflow:</span>
-          <span className={`font-semibold capitalize ${STATUS_TEXT_COLOR[runStatus]}`}>
-            {runStatus.replace('_', ' ')}
-          </span>
+      <div className="card-elevated p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 no-print">
+        <div className="flex flex-wrap items-center gap-2.5 text-sm">
+          <span className="text-slate-500">{t('workflowLabel')}</span>
+          <StatusBadge status={runStatus} label={tStatus(runStatus)} />
           <span className="text-slate-300">|</span>
           <span className="text-xs text-slate-600 font-mono tabular-nums">
-            Total Net: <strong className="text-blue-950">{formatMMK(totals.net)}</strong>
+            {t('totalNetLabel')} <strong className="text-[#0F3D6E]">{formatMMK(totals.net)}</strong>
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={handleExportExcel}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 active:scale-95 px-3 py-2 text-xs sm:text-sm font-semibold text-emerald-800 cursor-pointer transition-all"
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            <span>{t('exportExcel')}</span>
+          </button>
+          <button
+            type="button"
             onClick={handleExportCSV}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 active:scale-95 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 cursor-pointer transition-all"
           >
             <Download className="h-4 w-4" />
-            <span>Export CSV</span>
+            <span>{t('exportCsv')}</span>
           </button>
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 active:scale-95 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 cursor-pointer transition-all"
           >
             <Printer className="h-4 w-4" />
-            <span>Print</span>
+            <span>{t('print')}</span>
           </button>
           {!isLocked && (
             <button
               type="button"
               disabled={busy}
               onClick={() => handleSaveStatus('draft')}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-sky-50 hover:bg-sky-100 px-3 py-2 text-xs sm:text-sm font-medium text-blue-950 cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 active:scale-95 px-3 py-2 text-xs sm:text-sm font-semibold text-[#0F3D6E] cursor-pointer disabled:opacity-60 transition-all"
             >
               <Save className="h-4 w-4" />
-              <span>Save Draft</span>
+              <span>{t('saveDraft')}</span>
             </button>
           )}
           {runStatus === 'draft' && (
@@ -191,52 +244,54 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               type="button"
               disabled={busy}
               onClick={() => handleSaveStatus('pending_approval')}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-800 hover:bg-blue-700 px-3.5 py-2 text-xs sm:text-sm font-medium text-white cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F3D6E] hover:bg-[#0a2a4d] active:scale-95 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white cursor-pointer disabled:opacity-60 transition-all"
             >
               <Send className="h-4 w-4" />
-              <span>Submit for Approval</span>
+              <span>{t('submitForApproval')}</span>
             </button>
           )}
-          {role === 'director' && runStatus !== 'approved' && (
+          {(role === 'director' || role === 'admin') && runStatus !== 'approved' && (
             <button
               type="button"
               disabled={busy}
               onClick={() => handleSaveStatus('approved')}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs sm:text-sm font-medium text-white cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white cursor-pointer disabled:opacity-60 transition-all"
             >
               <Lock className="h-4 w-4" />
-              <span>Approve &amp; Lock Payroll</span>
+              <span>{t('approveLockPayroll')}</span>
             </button>
           )}
         </div>
       </div>
 
       {/* Payroll Table */}
-      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <div className="card-elevated overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
-                <th className="px-3 py-3 font-semibold sticky left-0 bg-slate-50 z-10">Employee</th>
-                <th className="px-2 py-3 font-semibold text-right">Basic</th>
-                <th className="px-2 py-3 font-semibold text-right">Daily</th>
-                <th className="px-2 py-3 font-semibold text-right">Worked</th>
-                <th className="px-2 py-3 font-semibold text-right">OT (h / Pay)</th>
-                <th className="px-2 py-3 font-semibold text-right">Gazette (d / Pay)</th>
-                <th className="px-2 py-3 font-semibold text-right">Travel</th>
-                <th className="px-2 py-3 font-semibold text-right">Att Allow.</th>
-                <th className="px-2 py-3 font-semibold text-right">Late (1/2/3)</th>
-                <th className="px-2 py-3 font-semibold text-right">WPL</th>
-                <th className="px-2 py-3 font-semibold text-right">Deduct</th>
-                <th className="px-3 py-3 font-semibold text-right">Net (MMK)</th>
-                <th className="px-3 py-3 font-semibold no-print">Staff Confirm</th>
+                <th className="px-3 py-3 font-semibold sticky left-0 bg-slate-50 z-10">
+                  {t('thEmployee')}
+                </th>
+                <th className="px-2 py-3 font-semibold text-right">{t('thBasic')}</th>
+                <th className="px-2 py-3 font-semibold text-right">{t('thDaily')}</th>
+                <th className="px-2 py-3 font-semibold text-right">{t('thWorked')}</th>
+                <th className="px-2 py-3 font-semibold text-right">{t('thOtPay')}</th>
+                <th className="px-2 py-3 font-semibold text-right">{t('thGazettePay')}</th>
+                <th className="px-2 py-3 font-semibold text-right">{t('thTravel')}</th>
+                <th className="px-2 py-3 font-semibold text-right">{t('thAttAllow')}</th>
+                <th className="px-2 py-3 font-semibold text-right">{t('thLate')}</th>
+                <th className="px-2 py-3 font-semibold text-right">{t('thWpl')}</th>
+                <th className="px-2 py-3 font-semibold text-right">{t('thDeduct')}</th>
+                <th className="px-3 py-3 font-semibold text-right">{t('thNet')}</th>
+                <th className="px-3 py-3 font-semibold no-print">{t('thStaffConfirm')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {rows.length === 0 ? (
                 <tr>
                   <td colSpan={13} className="px-4 py-10 text-center text-sm text-slate-500">
-                    Add employees to generate monthly payroll.
+                    {t('noEmployeesPayroll')}
                   </td>
                 </tr>
               ) : (
@@ -286,7 +341,9 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                       ) : (
                         <span className="mr-1">{r.gazetteDays}d</span>
                       )}
-                      <span className="text-sky-700 font-medium">{formatNumber(r.gazettePay)}</span>
+                      <span className="text-[#0EA5E9] font-semibold">
+                        {formatNumber(r.gazettePay)}
+                      </span>
                     </td>
                     <td className="px-2 py-2.5 font-mono tabular-nums text-right">
                       {formatNumber(r.travelAllowance)}
@@ -300,24 +357,18 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                     <td className="px-2 py-2.5 font-mono tabular-nums text-right">
                       {r.wplDays}d
                     </td>
-                    <td className="px-2 py-2.5 font-mono tabular-nums text-right text-red-700">
+                    <td className="px-2 py-2.5 font-mono tabular-nums text-right text-rose-700">
                       -{formatNumber(r.totalDeductions)}
                     </td>
-                    <td className="px-3 py-2.5 font-mono tabular-nums text-right font-bold text-blue-950 whitespace-nowrap">
+                    <td className="px-3 py-2.5 font-mono tabular-nums text-right font-bold text-[#0F3D6E] whitespace-nowrap">
                       {formatNumber(r.netSalary)}
                     </td>
-                    <td className="px-3 py-2.5 text-[11px] font-semibold no-print whitespace-nowrap">
-                      <span
-                        className={STATUS_TEXT_COLOR[r.confirmationStatus] || 'text-slate-500'}
-                        title={r.confirmationComment || ''}
-                      >
-                        {r.confirmationStatus === 'agreed'
-                          ? 'Agreed'
-                          : r.confirmationStatus === 'issue_reported'
-                            ? 'Issue Reported'
-                            : r.confirmationStatus === 'pending_reconfirmation'
-                              ? 'Reconfirm'
-                              : 'Pending'}
+                    <td className="px-3 py-2.5 no-print whitespace-nowrap">
+                      <span title={r.confirmationComment || ''}>
+                        <StatusBadge
+                          status={r.confirmationStatus}
+                          label={tStatus(r.confirmationStatus)}
+                        />
                       </span>
                     </td>
                   </tr>
@@ -327,7 +378,9 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             {rows.length > 0 && (
               <tfoot className="bg-slate-50 border-t-2 border-slate-300 font-mono tabular-nums font-bold text-slate-900">
                 <tr>
-                  <td className="px-3 py-3 font-sans">Totals ({rows.length} staff)</td>
+                  <td className="px-3 py-3 font-sans">
+                    {t('totalsLabel')} ({rows.length} {t('staffUnit')})
+                  </td>
                   <td className="px-2 py-3 text-right">{formatNumber(totals.basic)}</td>
                   <td />
                   <td />
@@ -337,10 +390,12 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                   <td className="px-2 py-3 text-right">{formatNumber(totals.att)}</td>
                   <td />
                   <td />
-                  <td className="px-2 py-3 text-right text-red-700">
+                  <td className="px-2 py-3 text-right text-rose-700">
                     -{formatNumber(totals.deductions)}
                   </td>
-                  <td className="px-3 py-3 text-right text-blue-950">{formatNumber(totals.net)}</td>
+                  <td className="px-3 py-3 text-right text-[#0F3D6E]">
+                    {formatNumber(totals.net)}
+                  </td>
                   <td className="no-print" />
                 </tr>
               </tfoot>
@@ -350,11 +405,11 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
       </div>
 
       {/* Printable Signature Footer */}
-      <div className="rounded-xl border border-slate-200 bg-white p-6 grid grid-cols-1 sm:grid-cols-3 gap-8 print-avoid-break">
+      <div className="card-elevated p-6 grid grid-cols-1 sm:grid-cols-3 gap-8 print-avoid-break">
         {[
-          { label: 'Prepared By', role: 'Assistant HR Manager' },
-          { label: 'Checked By', role: 'Director' },
-          { label: 'Approved By', role: 'Managing Director' },
+          { label: t('preparedBy'), role: t('asstHrMgr') },
+          { label: t('checkedBy'), role: t('directorRole') },
+          { label: t('approvedBy'), role: t('managingDirectorRole') },
         ].map((sig) => (
           <div key={sig.label} className="text-center pt-6">
             <div className="border-b border-slate-400 h-8 mb-2" />

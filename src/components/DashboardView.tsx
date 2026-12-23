@@ -11,6 +11,7 @@ import {
 import { Database, ArrowRight } from 'lucide-react';
 import type { AdminTab, ComputedPayrollRow, Employee, LeaveRequest, OTClaim } from '../types';
 import { formatMMK, formatNumber } from '../utils/payroll';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface DashboardViewProps {
   employees: Employee[];
@@ -33,6 +34,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onSeedSampleData,
   seeding,
 }) => {
+  const { t } = useLanguage();
+
   const stats = useMemo(() => {
     const totalPayroll = payrollRows.reduce((s, r) => s + r.netSalary, 0);
     const bankTotal = payrollRows
@@ -79,74 +82,71 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="space-y-6">
       {employees.length === 0 && (
-        <div className="rounded-xl border border-sky-200 bg-sky-50 p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="rounded-2xl border border-sky-200 bg-sky-50 p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 shadow-xs">
           <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-900 text-white">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0F3D6E] text-white">
               <Database className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-blue-950">
-                Initialize New Sky Company Roster
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-700 mt-0.5">
-                Your Firestore database is ready. Load 8 realistic Myanmar staff profiles and
-                gazetted holidays in one click, or add employees manually.
-              </p>
+              <h2 className="text-base font-bold text-[#0F3D6E]">{t('initRosterTitle')}</h2>
+              <p className="text-xs sm:text-sm text-slate-700 mt-0.5">{t('initRosterDesc')}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onSeedSampleData}
             disabled={seeding}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-900 hover:bg-blue-800 text-white px-4 py-2.5 text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F3D6E] hover:bg-[#0a2a4d] active:scale-95 text-white px-4 py-2.5 text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 transition-all"
           >
-            <span>{seeding ? 'Loading...' : 'Load 8 Sample Myanmar Staff'}</span>
+            <span>{seeding ? t('loadingBtn') : t('loadSampleStaff')}</span>
           </button>
         </div>
       )}
 
       {/* KPI Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <div className="text-xs font-medium text-slate-500">Total Payroll ({monthLabel})</div>
-          <div className="mt-2 font-mono text-2xl font-bold tabular-nums text-blue-950">
+        <div className="card-elevated p-5">
+          <div className="text-xs font-medium text-slate-500">
+            {t('totalPayroll')} ({monthLabel})
+          </div>
+          <div className="mt-2 font-mono text-2xl font-bold tabular-nums text-[#0F3D6E]">
             {formatNumber(stats.totalPayroll)}
           </div>
-          <div className="text-xs text-slate-500 mt-1">MMK net payout</div>
+          <div className="text-xs text-slate-500 mt-1">{t('mmkNetPayout')}</div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <div className="text-xs font-medium text-slate-500">Bank / MSISDN Total</div>
+        <div className="card-elevated p-5">
+          <div className="text-xs font-medium text-slate-500">{t('bankTotal')}</div>
           <div className="mt-2 font-mono text-2xl font-bold tabular-nums text-slate-900">
             {formatNumber(stats.bankTotal)}
           </div>
-          <div className="text-xs text-slate-500 mt-1">Rounded to nearest 100 MMK</div>
+          <div className="text-xs text-slate-500 mt-1">{t('roundedNearest100')}</div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <div className="text-xs font-medium text-slate-500">Cash Total</div>
+        <div className="card-elevated p-5">
+          <div className="text-xs font-medium text-slate-500">{t('cashTotal')}</div>
           <div className="mt-2 font-mono text-2xl font-bold tabular-nums text-slate-900">
             {formatNumber(stats.cashTotal)}
           </div>
-          <div className="text-xs text-slate-500 mt-1">MMK hand payout</div>
+          <div className="text-xs text-slate-500 mt-1">{t('mmkHandPayout')}</div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <div className="text-xs font-medium text-slate-500">Active Staff</div>
+        <div className="card-elevated p-5">
+          <div className="text-xs font-medium text-slate-500">{t('activeStaff')}</div>
           <div className="mt-2 font-mono text-2xl font-bold tabular-nums text-slate-900">
             {stats.activeStaff}
           </div>
           <div className="text-xs text-slate-500 mt-1">
-            {stats.agreedCount} agreed · {stats.issueCount} issue reported
+            {stats.agreedCount} agreed · {stats.issueCount} issue
           </div>
         </div>
       </div>
 
       {/* Secondary cost KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-5 flex items-center justify-between">
+        <div className="card-elevated p-5 flex items-center justify-between gap-3">
           <div>
-            <div className="text-xs text-slate-500">OT Cost</div>
+            <div className="text-xs text-slate-500">{t('otCost')}</div>
             <div className="mt-1 font-mono text-xl font-bold tabular-nums text-slate-900">
               {formatMMK(stats.otCost)}
             </div>
@@ -154,41 +154,41 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('ot')}
-            className="text-xs font-semibold text-blue-900 hover:underline inline-flex items-center gap-1 cursor-pointer"
+            className="text-xs font-semibold text-[#0EA5E9] hover:text-[#0F3D6E] inline-flex items-center gap-1 cursor-pointer shrink-0"
           >
             <span>{pendingOT} pending</span>
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5 flex items-center justify-between">
+        <div className="card-elevated p-5 flex items-center justify-between gap-3">
           <div>
-            <div className="text-xs text-slate-500">Gazette / PH Cost (2x)</div>
-            <div className="mt-1 font-mono text-xl font-bold tabular-nums text-sky-700">
+            <div className="text-xs text-slate-500">{t('gazetteCost')}</div>
+            <div className="mt-1 font-mono text-xl font-bold tabular-nums text-[#0EA5E9]">
               {formatMMK(stats.gazetteCost)}
             </div>
           </div>
           <button
             type="button"
             onClick={() => onNavigate('holidays')}
-            className="text-xs font-semibold text-blue-900 hover:underline inline-flex items-center gap-1 cursor-pointer"
+            className="text-xs font-semibold text-[#0EA5E9] hover:text-[#0F3D6E] inline-flex items-center gap-1 cursor-pointer shrink-0"
           >
             <span>Holidays</span>
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5 flex items-center justify-between">
+        <div className="card-elevated p-5 flex items-center justify-between gap-3">
           <div>
-            <div className="text-xs text-slate-500">Total Deductions (Late + WPL)</div>
-            <div className="mt-1 font-mono text-xl font-bold tabular-nums text-red-700">
+            <div className="text-xs text-slate-500">{t('totalDeductions')}</div>
+            <div className="mt-1 font-mono text-xl font-bold tabular-nums text-rose-700">
               {formatMMK(stats.deductions)}
             </div>
           </div>
           <button
             type="button"
             onClick={() => onNavigate('leave')}
-            className="text-xs font-semibold text-blue-900 hover:underline inline-flex items-center gap-1 cursor-pointer"
+            className="text-xs font-semibold text-[#0EA5E9] hover:text-[#0F3D6E] inline-flex items-center gap-1 cursor-pointer shrink-0"
           >
             <span>{pendingLeaves} leave</span>
             <ArrowRight className="h-3.5 w-3.5" />
@@ -197,28 +197,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* Department Payroll Bar Chart */}
-      <div className="rounded-xl border border-slate-200 bg-white p-6">
+      <div className="card-elevated p-6">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-5">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              Department Payroll Breakdown
-            </h2>
+            <h2 className="text-base font-bold text-[#0F3D6E]">{t('deptBreakdownTitle')}</h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Net MMK salary allocation by department for {monthLabel}
+              {t('deptBreakdownSub')} {monthLabel}
             </p>
           </div>
           <button
             type="button"
             onClick={() => onNavigate('payroll')}
-            className="text-xs font-semibold text-blue-900 hover:underline cursor-pointer self-start"
+            className="text-xs font-semibold text-[#0EA5E9] hover:text-[#0F3D6E] cursor-pointer self-start"
           >
-            Open Full Payroll →
+            {t('openFullPayroll')}
           </button>
         </div>
 
         {deptChartData.length === 0 ? (
           <div className="h-64 flex items-center justify-center text-sm text-slate-500">
-            Add employees to view the department payroll chart.
+            {t('emptyChartMsg')}
           </div>
         ) : (
           <div className="h-72 w-full">
@@ -240,12 +238,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <Tooltip
                   formatter={(value: unknown) => [formatMMK(Number(value || 0)), 'Net Payroll']}
                   contentStyle={{
-                    borderRadius: 8,
+                    borderRadius: 12,
                     border: '1px solid #cbd5e1',
                     fontSize: 12,
                   }}
                 />
-                <Bar dataKey="total" fill="#1e3a8a" radius={[6, 6, 0, 0]} maxBarSize={60} />
+                <Bar dataKey="total" fill="#0F3D6E" radius={[8, 8, 0, 0]} maxBarSize={60} />
               </BarChart>
             </ResponsiveContainer>
           </div>

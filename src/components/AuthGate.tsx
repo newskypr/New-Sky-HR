@@ -17,16 +17,25 @@ import {
   signOutUser,
 } from '../firebase';
 import type { UserProfile } from '../types';
+import { useLanguage } from '../contexts/LanguageContext';
+import { LanguageToggle } from './LanguageToggle';
 import { PWAInstallButton } from './PWAInstallButton';
-import { FieldLabel, inputCls } from './UI';
+import { FieldLabel, StatusBadge, inputCls } from './UI';
 
 const HERO_IMG = '/src/assets/images/newsky_login_hero_1797946828772.jpg';
+
+function isInAppBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /FBAN|FBAV|Instagram|Line\/|MicroMessenger|Viber|Telegram/i.test(ua);
+}
 
 interface AuthScreenProps {
   onError?: (msg: string) => void;
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = () => {
+  const { t } = useLanguage();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -34,6 +43,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const inAppBrowser = isInAppBrowser();
 
   const handleGoogle = async () => {
     setBusy(true);
@@ -46,7 +56,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = () => {
       if (msg.includes('popup-closed-by-user')) {
         setError('Sign-in popup was closed. Please try again.');
       } else if (msg.includes('popup-blocked')) {
-        setError('Popup blocked by browser. Please allow pop-ups and try again.');
+        setError(
+          'Popup blocked by browser. Please allow pop-ups or open this page in Chrome / Safari and try again.',
+        );
+      } else if (msg.includes('unauthorized-domain')) {
+        setError(
+          'This domain is not yet authorized for Google Sign-In. Ask Admin to add this domain in Firebase Console → Authentication → Settings → Authorized domains.',
+        );
+      } else if (msg.includes('network-request-failed')) {
+        setError('Network error. Please check your mobile data / Wi-Fi connection and try again.');
       } else {
         setError(msg);
       }
@@ -95,7 +113,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
+    <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
       {!isFirebaseConfigured && (
         <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 text-xs text-amber-900 flex items-center justify-center gap-2">
           <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -109,14 +127,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = () => {
 
       <div className="flex-1 grid lg:grid-cols-12 items-stretch">
         {/* Left brand showcase panel */}
-        <div className="hidden lg:flex lg:col-span-7 relative overflow-hidden bg-blue-950 text-white flex-col justify-between p-12">
+        <div className="hidden lg:flex lg:col-span-7 relative overflow-hidden bg-[#0F3D6E] text-white flex-col justify-between p-12">
           <img
             src={HERO_IMG}
             alt="New Sky Travel & Tours corporate headquarters"
             referrerPolicy="no-referrer"
-            className="absolute inset-0 h-full w-full object-cover opacity-40"
+            className="absolute inset-0 h-full w-full object-cover opacity-35"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-blue-950 via-blue-950/70 to-blue-900/50" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0F3D6E] via-[#0F3D6E]/75 to-[#0F3D6E]/55" />
 
           <div className="relative z-10 flex items-center gap-3.5">
             <div className="rounded-xl bg-white px-4 py-2.5 shadow-sm border border-white/60">
@@ -133,19 +151,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = () => {
 
           <div className="relative z-10 max-w-xl">
             <h1 className="text-4xl font-bold tracking-tight leading-tight text-balance">
-              Attendance, leave, holidays, and MMK payroll in one place.
+              {t('authHeadline')}
             </h1>
-            <p className="mt-4 text-base text-sky-100/90 leading-relaxed">
-              Built for the 26th-to-25th New Sky payroll cycle. Staff check in, request leave or OT,
-              verify monthly hours, and download A4 payslips directly from their phones.
-            </p>
+            <p className="mt-4 text-base text-sky-100/90 leading-relaxed">{t('authBody')}</p>
             <div className="mt-8 grid grid-cols-3 gap-6 border-t border-white/15 pt-6 text-sm">
               <div>
                 <div className="font-mono text-xl font-semibold text-white">26th–25th</div>
                 <div className="text-xs text-sky-200 mt-1">Monthly payroll cycle</div>
               </div>
               <div>
-                <div className="font-mono text-xl font-semibold text-white">2x PH</div>
+                <div className="font-mono text-xl font-semibold text-[#38bdf8]">2x PH</div>
                 <div className="text-xs text-sky-200 mt-1">Gazette day auto-calc</div>
               </div>
               <div>
@@ -161,36 +176,42 @@ export const AuthScreen: React.FC<AuthScreenProps> = () => {
         </div>
 
         {/* Right auth card */}
-        <div className="lg:col-span-5 flex flex-col justify-center px-5 py-10 sm:px-10 bg-white">
+        <div className="lg:col-span-5 flex flex-col justify-center px-5 py-8 sm:px-10 bg-white">
           <div className="w-full max-w-md mx-auto">
-            <div className="flex items-center justify-between gap-3 mb-8">
-              <div className="flex items-center gap-2.5 lg:hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-7">
+              <div className="flex items-center gap-2 lg:hidden">
                 <img
                   src="/newsky-logo.png"
                   alt="New Sky Travel & Tours"
                   className="h-8 w-auto object-contain"
                 />
               </div>
-              <div className="ml-auto">
+              <div className="ml-auto flex items-center gap-2">
+                <LanguageToggle />
                 <PWAInstallButton variant="header" />
               </div>
             </div>
 
-            <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
-              {mode === 'login' ? 'Sign in to your account' : 'Create staff account'}
+            <h2 className="text-2xl font-bold text-[#0F3D6E] tracking-tight">
+              {mode === 'login' ? t('authLoginTitle') : t('authRegisterTitle')}
             </h2>
             <p className="mt-1.5 text-sm text-slate-600">
-              {mode === 'login'
-                ? 'Use your company Gmail or registered email to access your portal.'
-                : 'New accounts require Director approval. The very first sign-up becomes Director.'}
+              {mode === 'login' ? t('authLoginSub') : t('authRegisterSub')}
             </p>
+
+            {inAppBrowser && (
+              <div className="mt-4 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs text-[#0F3D6E] flex items-start gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-[#0EA5E9]" />
+                <span>{t('inAppTip')}</span>
+              </div>
+            )}
 
             {/* Official Google Sign-In Button */}
             <button
               type="button"
               onClick={handleGoogle}
               disabled={busy}
-              className="mt-6 w-full flex items-center justify-center gap-3 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-800 hover:bg-slate-50 active:bg-slate-100 transition-colors disabled:opacity-60 cursor-pointer"
+              className="mt-6 w-full flex items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50 active:scale-[0.98] shadow-xs transition-all disabled:opacity-60 cursor-pointer"
             >
               <svg className="h-5 w-5 shrink-0" viewBox="0 0 48 48" aria-hidden="true">
                 <path
@@ -210,23 +231,23 @@ export const AuthScreen: React.FC<AuthScreenProps> = () => {
                   d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
                 />
               </svg>
-              <span>Sign in with Google</span>
+              <span>{t('authGoogleBtn')}</span>
             </button>
 
             <div className="my-6 flex items-center gap-3">
               <div className="h-px flex-1 bg-slate-200" />
-              <span className="text-xs text-slate-500">or with email</span>
+              <span className="text-xs text-slate-500">{t('authOrEmail')}</span>
               <div className="h-px flex-1 bg-slate-200" />
             </div>
 
             {error && (
-              <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800 flex items-start gap-2">
+              <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 flex items-start gap-2">
                 <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
                 <span>{error}</span>
               </div>
             )}
             {info && (
-              <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800 flex items-start gap-2">
+              <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800 flex items-start gap-2">
                 <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
                 <span>{info}</span>
               </div>
@@ -235,7 +256,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = () => {
             <form onSubmit={handleEmailSubmit} className="space-y-4">
               {mode === 'register' && (
                 <div>
-                  <FieldLabel htmlFor="auth-name">Full Name</FieldLabel>
+                  <FieldLabel htmlFor="auth-name">{t('authFullName')}</FieldLabel>
                   <input
                     id="auth-name"
                     type="text"
@@ -248,7 +269,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = () => {
                 </div>
               )}
               <div>
-                <FieldLabel htmlFor="auth-email">Email / Gmail</FieldLabel>
+                <FieldLabel htmlFor="auth-email">{t('authEmail')}</FieldLabel>
                 <input
                   id="auth-email"
                   type="email"
@@ -260,7 +281,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = () => {
                 />
               </div>
               <div>
-                <FieldLabel htmlFor="auth-password">Password</FieldLabel>
+                <FieldLabel htmlFor="auth-password">{t('authPassword')}</FieldLabel>
                 <input
                   id="auth-password"
                   type="password"
@@ -275,40 +296,46 @@ export const AuthScreen: React.FC<AuthScreenProps> = () => {
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-blue-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-800 transition-colors disabled:opacity-60 cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F3D6E] px-4 py-3 text-sm font-semibold text-white hover:bg-[#0a2a4d] active:scale-[0.98] transition-all disabled:opacity-60 cursor-pointer shadow-xs"
               >
                 {mode === 'login' ? <LogIn className="h-4 w-4" /> : <UserPlus className="h-4 w-4" />}
-                <span>{busy ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Register Account'}</span>
+                <span>
+                  {busy
+                    ? t('pleaseWait')
+                    : mode === 'login'
+                      ? t('authSignInBtn')
+                      : t('authRegisterBtn')}
+                </span>
               </button>
             </form>
 
             <div className="mt-5 text-center text-sm text-slate-600">
               {mode === 'login' ? (
                 <>
-                  New staff member?{' '}
+                  {t('authNewStaff')}{' '}
                   <button
                     type="button"
                     onClick={() => {
                       setMode('register');
                       setError(null);
                     }}
-                    className="font-semibold text-blue-900 hover:underline cursor-pointer"
+                    className="font-semibold text-[#0F3D6E] hover:underline cursor-pointer"
                   >
-                    Register here
+                    {t('authRegisterLink')}
                   </button>
                 </>
               ) : (
                 <>
-                  Already have an account?{' '}
+                  {t('authHaveAccount')}{' '}
                   <button
                     type="button"
                     onClick={() => {
                       setMode('login');
                       setError(null);
                     }}
-                    className="font-semibold text-blue-900 hover:underline cursor-pointer"
+                    className="font-semibold text-[#0F3D6E] hover:underline cursor-pointer"
                   >
-                    Sign in
+                    {t('authSignInLink')}
                   </button>
                 </>
               )}
@@ -326,55 +353,51 @@ interface ApprovalGateProps {
 }
 
 export const ApprovalGateScreen: React.FC<ApprovalGateProps> = ({ profile, emailVerified }) => {
+  const { t, tStatus } = useLanguage();
   const isRejected = profile.status === 'rejected';
 
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-xl bg-white border border-slate-200 p-7 text-center shadow-sm">
+    <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
+      <div className="w-full max-w-md card-elevated p-7 text-center">
+        <div className="flex justify-end mb-3">
+          <LanguageToggle />
+        </div>
         <div
-          className={`mx-auto flex h-14 w-14 items-center justify-center rounded-full ${
-            isRejected ? 'bg-red-50 text-red-700' : 'bg-sky-50 text-blue-900'
+          className={`mx-auto flex h-14 w-14 items-center justify-center rounded-2xl ${
+            isRejected ? 'bg-rose-50 text-rose-700' : 'bg-sky-50 text-[#0F3D6E]'
           }`}
         >
           {isRejected ? <ShieldAlert className="h-7 w-7" /> : <Clock className="h-7 w-7" />}
         </div>
 
-        <h1 className="mt-4 text-xl font-bold text-slate-900">
-          {isRejected ? 'Account Access Declined' : 'Waiting for Director Approval'}
+        <h1 className="mt-4 text-xl font-bold text-[#0F3D6E]">
+          {isRejected ? t('approvalDeclinedTitle') : t('approvalWaitingTitle')}
         </h1>
         <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-          {isRejected
-            ? 'Your access request was declined by the Director. Please contact New Sky HR for assistance.'
-            : 'Your account has been created and is waiting for the Managing Director to approve your access and assign your role.'}
+          {isRejected ? t('approvalDeclinedDesc') : t('approvalWaitingDesc')}
         </p>
 
-        <div className="mt-5 rounded-lg bg-slate-50 border border-slate-200 p-3.5 text-left text-xs space-y-1.5">
-          <div className="flex justify-between">
-            <span className="text-slate-500">Account</span>
-            <span className="font-medium text-slate-900">{profile.displayName}</span>
+        <div className="mt-5 rounded-xl bg-slate-50 border border-slate-200/80 p-4 text-left text-xs space-y-2">
+          <div className="flex justify-between items-center">
+            <span className="text-slate-500">{t('accountLabel')}</span>
+            <span className="font-semibold text-slate-900">{profile.displayName}</span>
           </div>
-          <div className="flex justify-between">
-            <span className="text-slate-500">Email</span>
+          <div className="flex justify-between items-center">
+            <span className="text-slate-500">{t('emailLabel')}</span>
             <span className="font-mono text-slate-800">{profile.email}</span>
           </div>
-          <div className="flex justify-between">
-            <span className="text-slate-500">Status</span>
-            <span
-              className={`font-semibold capitalize ${
-                isRejected ? 'text-red-700' : 'text-amber-700'
-              }`}
-            >
-              {profile.status}
-            </span>
+          <div className="flex justify-between items-center">
+            <span className="text-slate-500">{t('statusLabel')}</span>
+            <StatusBadge status={profile.status} label={tStatus(profile.status)} />
           </div>
-          <div className="flex justify-between">
-            <span className="text-slate-500">Requested Role</span>
+          <div className="flex justify-between items-center">
+            <span className="text-slate-500">{t('requestedRoleLabel')}</span>
             <span className="font-medium text-slate-800 capitalize">{profile.role}</span>
           </div>
         </div>
 
         {!emailVerified && (
-          <div className="mt-4 rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 flex items-start gap-2 text-left">
+          <div className="mt-4 rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 flex items-start gap-2 text-left">
             <Mail className="h-4 w-4 shrink-0 mt-0.5" />
             <span>
               Your email is not yet verified. Please verify your inbox or sign in with Google for
@@ -384,14 +407,14 @@ export const ApprovalGateScreen: React.FC<ApprovalGateProps> = ({ profile, email
         )}
 
         <div className="mt-6 flex flex-col gap-2.5">
-          <PWAInstallButton variant="outline" className="w-full" />
+          <PWAInstallButton variant="outline" className="w-full py-2.5" />
           <button
             type="button"
             onClick={() => signOutUser()}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F3D6E] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0a2a4d] active:scale-[0.98] transition-all cursor-pointer"
           >
             <LogOut className="h-4 w-4" />
-            <span>Sign Out</span>
+            <span>{t('signOut')}</span>
           </button>
         </div>
       </div>

@@ -19,44 +19,81 @@ import {
 } from 'firebase/firestore';
 import appletConfig from '../firebase-applet-config.json';
 
+interface RawAppletConfig {
+  apiKey?: string;
+  authDomain?: string;
+  projectId?: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  appId?: string;
+  firestoreDatabaseId?: string;
+}
+
+const rawConfig = (appletConfig || {}) as RawAppletConfig;
+
 /**
  * Firebase configuration for New Sky Travel & Tours HR & Payroll.
- * Uses the provisioned firebase-applet-config.json with VITE_FIREBASE_* env overrides
- * so the app works seamlessly out-of-the-box or with custom Firebase keys.
+ * Supports VITE_FIREBASE_* environment variables (Vercel / Netlify)
+ * with fallback to firebase-applet-config.json.
  */
 export const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || appletConfig.apiKey || '',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || appletConfig.authDomain || '',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || appletConfig.projectId || '',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || appletConfig.storageBucket || '',
-  messagingSenderId:
-    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || appletConfig.messagingSenderId || '',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || appletConfig.appId || '',
+  apiKey: String(import.meta.env.VITE_FIREBASE_API_KEY || rawConfig.apiKey || '').trim(),
+  authDomain: String(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || rawConfig.authDomain || '').trim(),
+  projectId: String(import.meta.env.VITE_FIREBASE_PROJECT_ID || rawConfig.projectId || '').trim(),
+  storageBucket: String(
+    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || rawConfig.storageBucket || '',
+  ).trim(),
+  messagingSenderId: String(
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || rawConfig.messagingSenderId || '',
+  ).trim(),
+  appId: String(import.meta.env.VITE_FIREBASE_APP_ID || rawConfig.appId || '').trim(),
 };
 
-export const firestoreDatabaseId: string =
-  import.meta.env.VITE_FIREBASE_DATABASE_ID ||
-  (appletConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
-  '(default)';
+export const firestoreDatabaseId: string = String(
+  import.meta.env.VITE_FIREBASE_DATABASE_ID || rawConfig.firestoreDatabaseId || '(default)',
+).trim();
 
 export const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey &&
     firebaseConfig.projectId &&
     firebaseConfig.appId &&
-    !firebaseConfig.apiKey.includes('YOUR_'),
+    !firebaseConfig.apiKey.includes('YOUR_') &&
+    !firebaseConfig.projectId.includes('YOUR_'),
 );
 
 export const GOOGLE_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.readonly';
 
-let app: FirebaseApp;
-let auth: Auth;
-let db: Firestore;
+let app: FirebaseApp | null = null;
+let auth: Auth | null = null;
+let db: Firestore | null = null;
+let firebaseInitError: string | null = null;
 
-app = initializeApp(firebaseConfig);
-auth = getAuth(app);
-db = getFirestore(app, firestoreDatabaseId);
+if (isFirebaseConfigured) {
+  try {
+    app = initializeApp(firebaseConfig);
+    auth = getAuth(app);
+    db =
+      firestoreDatabaseId && firestoreDatabaseId !== '(default)'
+        ? getFirestore(app, firestoreDatabaseId)
+        : getFirestore(app);
+  } catch (err) {
+    firebaseInitError =
+      err instanceof Error ? err.message : 'Failed to initialize Firebase client SDK.';
+    console.error('Firebase initialization error:', firebaseInitError);
+  }
+} else {
+  firebaseInitError =
+    'Firebase configuration is missing. Please set VITE_FIREBASE_* environment variables or verify firebase-applet-config.json.';
+}
 
-export { app, auth, db };
+export { app, auth, db, firebaseInitError };
+
+function requireAuth(): Auth {
+  if (!auth) {
+    throw new Error(firebaseInitError || 'Firebase Authentication is not initialized.');
+  }
+  return auth;
+}
 
 // In-memory cache for Google OAuth access token (never stored in localStorage/sessionStorage)
 let cachedCalendarAccessToken: string | null = null;
@@ -78,7 +115,7 @@ export async function signInWithGoogle(requestCalendarScope = false): Promise<{
   if (requestCalendarScope) {
     provider.addScope(GOOGLE_CALENDAR_SCOPE);
   }
-  const result = await signInWithPopup(auth, provider);
+  const result = await signInWithPopup(requireAuth(), provider);
   const credential = GoogleAuthProvider.credentialFromResult(result);
   if (credential?.accessToken && requestCalendarScope) {
     cachedCalendarAccessToken = credential.accessToken;
@@ -90,17 +127,19 @@ export async function connectGoogleCalendarToken(): Promise<string> {
   const provider = new GoogleAuthProvider();
   provider.addScope(GOOGLE_CALENDAR_SCOPE);
   provider.setCustomParameters({ prompt: 'consent' });
-  const result = await signInWithPopup(auth, provider);
+  const result = await signInWithPopup(requireAuth(), provider);
   const credential = GoogleAuthProvider.credentialFromResult(result);
   if (!credential?.accessToken) {
-    throw new Error('Could not obtain Google Calendar access token. Please allow pop-ups and grant Calendar permission.');
+    throw new Error(
+      'Could not obtain Google Calendar access token. Please allow pop-ups and grant Calendar permission.',
+    );
   }
   cachedCalendarAccessToken = credential.accessToken;
   return credential.accessToken;
 }
 
 export async function signInWithEmail(email: string, password: string): Promise<User> {
-  const result = await signInWithEmailAndPassword(auth, email.trim(), password);
+  const result = await signInWithEmailAndPassword(requireAuth(), email.trim(), password);
   return result.user;
 }
 
@@ -109,7 +148,7 @@ export async function registerWithEmail(
   email: string,
   password: string,
 ): Promise<User> {
-  const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  const result = await createUserWithEmailAndPassword(requireAuth(), email.trim(), password);
   if (name.trim()) {
     await updateProfile(result.user, { displayName: name.trim() });
   }
@@ -123,7 +162,9 @@ export async function registerWithEmail(
 
 export async function signOutUser(): Promise<void> {
   clearCachedCalendarToken();
-  await firebaseSignOut(auth);
+  if (auth) {
+    await firebaseSignOut(auth);
+  }
 }
 
 // Structured Firestore error handler per Firebase Integration Skill
@@ -158,16 +199,17 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null,
 ): Error {
+  const currentUser = auth?.currentUser;
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: currentUser?.uid,
+      email: currentUser?.email,
+      emailVerified: currentUser?.emailVerified,
+      isAnonymous: currentUser?.isAnonymous,
+      tenantId: currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData?.map((p) => ({
+        currentUser?.providerData?.map((p) => ({
           providerId: p.providerId,
           email: p.email,
         })) || [],
@@ -182,6 +224,7 @@ export function handleFirestoreError(
 }
 
 export async function testFirestoreConnection(): Promise<void> {
+  if (!db) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {

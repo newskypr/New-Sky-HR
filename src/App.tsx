@@ -19,7 +19,13 @@ import {
   X,
   QrCode,
 } from 'lucide-react';
-import { auth, signOutUser, testFirestoreConnection } from './firebase';
+import {
+  auth,
+  firebaseInitError,
+  isFirebaseConfigured,
+  signOutUser,
+  testFirestoreConnection,
+} from './firebase';
 import type {
   AdminTab,
   AttendanceConfirmation,
@@ -36,6 +42,7 @@ import type {
 } from './types';
 import {
   ensureUserProfile,
+  normalizeUserRole,
   seedSampleCompanyData,
   subscribeAllUsers,
   subscribeAttendance,
@@ -74,38 +81,43 @@ import { EmployeeOfTheMonthView, UserManagementView } from './components/EomUser
 import { QrCodeView } from './components/QrCodeView';
 import { MonthCycleSelector, Toast } from './components/UI';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { LanguageToggle } from './components/LanguageToggle';
+import { useLanguage, type TranslationKey } from './contexts/LanguageContext';
 
 interface NavItem {
   id: AdminTab;
-  label: string;
+  labelKey: TranslationKey;
   icon: React.ComponentType<{ className?: string }>;
   directorOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'staff_portal', label: 'My Portal', icon: UserCheck },
-  { id: 'employees', label: 'Employees', icon: Users },
-  { id: 'checkinout', label: 'Check-In/Out', icon: Clock },
-  { id: 'attendance', label: 'Attendance Matrix', icon: Grid3x3 },
-  { id: 'leave', label: 'Leave Requests', icon: CalendarOff },
-  { id: 'ot', label: 'OT Claims', icon: Timer },
-  { id: 'holidays', label: 'Holidays / 2x PH', icon: CalendarDays },
-  { id: 'payroll', label: 'Monthly Payroll', icon: Wallet },
-  { id: 'payslips', label: 'Payslips (A4)', icon: FileText },
-  { id: 'bank_cash', label: 'Bank & Cash', icon: Landmark },
-  { id: 'eom', label: 'Employee of Month', icon: Award },
-  { id: 'qr_code', label: 'Staff QR Code', icon: QrCode },
-  { id: 'users', label: 'User Management', icon: ShieldCheck, directorOnly: true },
+  { id: 'dashboard', labelKey: 'nav_dashboard', icon: LayoutDashboard },
+  { id: 'staff_portal', labelKey: 'nav_staff_portal', icon: UserCheck },
+  { id: 'employees', labelKey: 'nav_employees', icon: Users },
+  { id: 'checkinout', labelKey: 'nav_checkinout', icon: Clock },
+  { id: 'attendance', labelKey: 'nav_attendance', icon: Grid3x3 },
+  { id: 'leave', labelKey: 'nav_leave', icon: CalendarOff },
+  { id: 'ot', labelKey: 'nav_ot', icon: Timer },
+  { id: 'holidays', labelKey: 'nav_holidays', icon: CalendarDays },
+  { id: 'payroll', labelKey: 'nav_payroll', icon: Wallet },
+  { id: 'payslips', labelKey: 'nav_payslips', icon: FileText },
+  { id: 'bank_cash', labelKey: 'nav_bank_cash', icon: Landmark },
+  { id: 'eom', labelKey: 'nav_eom', icon: Award },
+  { id: 'qr_code', labelKey: 'nav_qr_code', icon: QrCode },
+  { id: 'users', labelKey: 'nav_users', icon: ShieldCheck, directorOnly: true },
 ];
 
 export default function App() {
+  const { t } = useLanguage();
   const [authReady, setAuthReady] = useState(false);
   const [fbUser, setFbUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [loadTimedOut, setLoadTimedOut] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
+  const [activeTab, setActiveTab] = useState<AdminTab>('staff_portal');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [monthKey, setMonthKey] = useState(getDefaultMonthKey());
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
@@ -140,19 +152,31 @@ export default function App() {
     testFirestoreConnection();
   }, []);
 
-  // Auth listener
+  // Auth listener with slow-connection safety timeout
   useEffect(() => {
+    if (!auth) {
+      setAuthReady(true);
+      setProfileLoading(false);
+      return;
+    }
     let unsubProfile: (() => void) | null = null;
+    const timeoutId = window.setTimeout(() => {
+      setLoadTimedOut(true);
+    }, 12000);
+
     const unsubAuth = onAuthStateChanged(auth, async (user) => {
       if (unsubProfile) {
         unsubProfile();
         unsubProfile = null;
       }
       setFbUser(user);
+      setProfileError(null);
       if (!user) {
         setProfile(null);
         setAuthReady(true);
         setProfileLoading(false);
+        setLoadTimedOut(false);
+        window.clearTimeout(timeoutId);
         return;
       }
       setProfileLoading(true);
@@ -165,27 +189,56 @@ export default function App() {
           emailVerified: user.emailVerified,
         });
         setProfile(ensured);
-        setActiveTab(ensured.role === 'staff' ? 'staff_portal' : 'dashboard');
+        const ensuredRole = normalizeUserRole(ensured.role);
+        setActiveTab(
+          ensuredRole === 'director' || ensuredRole === 'admin' || ensuredRole === 'hr'
+            ? 'dashboard'
+            : 'staff_portal',
+        );
         unsubProfile = subscribeUserProfile(user.uid, (live) => {
           if (live) setProfile(live);
         });
       } catch (err) {
-        notify(err instanceof Error ? err.message : 'Failed to load profile.', 'error');
+        const msg = err instanceof Error ? err.message : 'Failed to load profile.';
+        setProfileError(msg);
+        notify(msg, 'error');
       } finally {
         setAuthReady(true);
         setProfileLoading(false);
+        setLoadTimedOut(false);
+        window.clearTimeout(timeoutId);
       }
     });
     return () => {
+      window.clearTimeout(timeoutId);
       unsubAuth();
       if (unsubProfile) unsubProfile();
     };
   }, []);
 
+  const userRole = normalizeUserRole(profile?.role);
   const isApproved = profile?.status === 'approved';
-  const isDirector = isApproved && profile?.role === 'director';
-  const isAdmin = isApproved && (profile?.role === 'director' || profile?.role === 'hr');
+  const isDirector = isApproved && (userRole === 'director' || userRole === 'admin');
+  const isHr = isApproved && userRole === 'hr';
+  const isAdmin = isDirector || isHr;
   const userEmail = profile?.email || '';
+
+  // Strictly lock staff / missing-role users to Staff Portal and block Director Manage from non-directors
+  useEffect(() => {
+    if (!profile) return;
+    if (!isAdmin && activeTab !== 'staff_portal') {
+      setActiveTab('staff_portal');
+      setMobileMenuOpen(false);
+    } else if (!isDirector && activeTab === 'users') {
+      setActiveTab(isHr ? 'dashboard' : 'staff_portal');
+    }
+  }, [profile, isAdmin, isDirector, isHr, activeTab]);
+
+  // Clear privileged state immediately if a user's role is downgraded live
+  useEffect(() => {
+    if (!isDirector) setAllUsers([]);
+    if (!isAdmin) setPayrollRuns([]);
+  }, [isDirector, isAdmin]);
 
   // Subscribe to Firestore single-source-of-truth collections
   useEffect(() => {
@@ -271,11 +324,56 @@ export default function App() {
     }
   };
 
+  if (!isFirebaseConfigured || !auth || firebaseInitError) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-2xl border border-amber-200 bg-white p-6 text-center shadow-sm space-y-3">
+          <img src="/pwa-192x192.png" alt="New Sky HR" className="h-12 w-12 rounded-xl mx-auto" />
+          <h1 className="text-lg font-bold text-[#0F3D6E]">Firebase Setup Required</h1>
+          <p className="text-xs text-slate-600 leading-relaxed break-words">
+            {firebaseInitError ||
+              'Firebase configuration is missing or invalid. Please check firebase-applet-config.json or your VITE_FIREBASE_* environment variables on Vercel.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-2 rounded-xl bg-[#0F3D6E] hover:bg-[#0a2a4d] px-4 py-2 text-sm font-semibold text-white cursor-pointer"
+          >
+            {t('reload')}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (!authReady || profileLoading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center gap-3">
+      <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center gap-3 p-4 text-center">
         <img src="/pwa-192x192.png" alt="New Sky HR" className="h-12 w-12 rounded-xl" />
-        <div className="text-sm font-medium text-slate-600">Loading New Sky HR &amp; Payroll...</div>
+        <div className="text-sm font-medium text-slate-700">{t('loadingApp')}</div>
+        {loadTimedOut && (
+          <div className="mt-3 max-w-xs card-elevated p-4 text-xs text-slate-600 space-y-3">
+            <p>{t('loadingSlow')}</p>
+            <div className="flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="rounded-xl bg-[#0F3D6E] px-3.5 py-1.5 font-semibold text-white cursor-pointer"
+              >
+                {t('reload')}
+              </button>
+              {fbUser && (
+                <button
+                  type="button"
+                  onClick={() => signOutUser()}
+                  className="rounded-xl border border-slate-300 bg-white px-3.5 py-1.5 font-medium text-slate-700 cursor-pointer"
+                >
+                  {t('signOut')}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -286,16 +384,28 @@ export default function App() {
 
   if (!profile) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="max-w-sm rounded-xl border border-slate-200 bg-white p-6 text-center">
-          <p className="text-sm text-slate-700">Unable to load user profile. Please sign in again.</p>
-          <button
-            type="button"
-            onClick={() => signOutUser()}
-            className="mt-4 rounded-lg bg-blue-900 px-4 py-2 text-sm font-medium text-white cursor-pointer"
-          >
-            Sign Out
-          </button>
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
+        <div className="max-w-sm w-full card-elevated p-6 text-center space-y-3">
+          <p className="text-sm font-bold text-[#0F3D6E]">{t('unableLoadProfile')}</p>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            {profileError || t('profileFallbackMsg')}
+          </p>
+          <div className="flex items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-sm font-medium text-slate-700 cursor-pointer"
+            >
+              {t('retry')}
+            </button>
+            <button
+              type="button"
+              onClick={() => signOutUser()}
+              className="rounded-xl bg-[#0F3D6E] hover:bg-[#0a2a4d] px-4 py-2 text-sm font-semibold text-white cursor-pointer"
+            >
+              {t('signOut')}
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -308,26 +418,36 @@ export default function App() {
   // Staff role sees My Portal strictly
   if (!isAdmin) {
     return (
-      <div className="min-h-screen bg-slate-50 flex flex-col">
-        <header className="sticky top-0 z-30 border-b border-slate-200 bg-white px-4 sm:px-6 h-14 flex items-center justify-between gap-4 no-print">
-          <div className="flex items-center gap-2.5 min-w-0">
+      <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
+        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-sm px-3 sm:px-6 h-14 flex items-center justify-between gap-2 no-print">
+          <div className="flex items-center gap-2 min-w-0">
             <img src="/pwa-192x192.png" alt="New Sky HR" className="h-8 w-8 rounded-lg shrink-0" />
-            <span className="font-bold text-blue-950 truncate">New Sky Travel &amp; Tours</span>
+            <span className="font-bold text-sm sm:text-base text-[#0F3D6E] truncate">
+              {t('brandName')}
+            </span>
           </div>
-          <div className="flex items-center gap-3 shrink-0">
-            <span className="hidden sm:inline text-xs text-slate-600">{profile.displayName}</span>
+          <div className="flex items-center gap-2 shrink-0">
+            <LanguageToggle />
+            <span className="hidden md:inline text-xs font-medium text-slate-600 ml-1">
+              {profile.displayName}
+            </span>
             <button
               type="button"
               onClick={() => signOutUser()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 active:scale-95 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer transition-all"
+              title={t('signOut')}
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span>Sign Out</span>
+              <span className="hidden sm:inline">{t('signOut')}</span>
             </button>
           </div>
         </header>
 
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-6">
+        <div className="px-4 pt-3 flex justify-end no-print">
+          <PWAInstallButton variant="header" />
+        </div>
+
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-4 pb-8">
           <StaffPortal
             profile={profile}
             employees={employees}
@@ -349,15 +469,17 @@ export default function App() {
     );
   }
 
-  // Director & HR Full Workspace
+  // Director / Admin & HR Workspace (Staff never reaches this branch)
   const visibleNav = NAV_ITEMS.filter((item) => !item.directorOnly || isDirector);
-  const currentNav = visibleNav.find((n) => n.id === activeTab) || visibleNav[0];
-  const pendingUsersCount = allUsers.filter((u) => u.status === 'pending').length;
+  const currentTab =
+    activeTab === 'users' && !isDirector ? 'dashboard' : activeTab;
+  const currentNav = visibleNav.find((n) => n.id === currentTab) || visibleNav[0];
+  const pendingUsersCount = isDirector ? allUsers.filter((u) => u.status === 'pending').length : 0;
 
   return (
-    <div className="min-h-screen bg-slate-50 flex">
+    <div className="min-h-screen bg-[#F8FAFC] flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-blue-950 text-white no-print">
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-[#0F3D6E] text-white no-print shadow-lg">
         <div className="h-16 px-5 flex items-center gap-3 border-b border-white/10">
           <img
             src="/pwa-192x192.png"
@@ -365,8 +487,8 @@ export default function App() {
             className="h-9 w-9 rounded-lg bg-white p-0.5 border border-white/30 shrink-0 object-contain"
           />
           <div className="min-w-0">
-            <div className="text-sm font-bold truncate">New Sky HR</div>
-            <div className="text-[11px] text-sky-200 truncate">Travel &amp; Tours</div>
+            <div className="text-sm font-bold truncate">{t('brandName')}</div>
+            <div className="text-[11px] text-sky-200 truncate">{t('brandSub')}</div>
           </div>
         </div>
 
@@ -379,15 +501,15 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors cursor-pointer ${
+                className={`w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-medium transition-all cursor-pointer ${
                   active
-                    ? 'bg-white text-blue-950'
+                    ? 'bg-white text-[#0F3D6E] shadow-xs font-semibold'
                     : 'text-sky-100/85 hover:bg-white/10 hover:text-white'
                 }`}
               >
                 <span className="flex items-center gap-2.5 truncate">
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
+                  <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#0EA5E9]' : ''}`} />
+                  <span className="truncate">{t(item.labelKey)}</span>
                 </span>
                 {item.id === 'users' && pendingUsersCount > 0 && (
                   <span className="text-xs font-mono font-bold text-amber-300">
@@ -407,10 +529,10 @@ export default function App() {
           <button
             type="button"
             onClick={() => signOutUser()}
-            className="w-full flex items-center justify-center gap-2 rounded-lg border border-white/20 px-3 py-2 text-xs font-medium text-white hover:bg-white/10 cursor-pointer"
+            className="w-full flex items-center justify-center gap-2 rounded-xl border border-white/20 px-3 py-2 text-xs font-semibold text-white hover:bg-white/10 cursor-pointer transition-colors"
           >
             <LogOut className="h-3.5 w-3.5" />
-            <span>Sign Out</span>
+            <span>{t('signOut')}</span>
           </button>
         </div>
       </aside>
@@ -419,10 +541,10 @@ export default function App() {
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden no-print">
           <div
-            className="fixed inset-0 bg-slate-950/50"
+            className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="fixed inset-y-0 left-0 w-72 bg-blue-950 text-white flex flex-col shadow-xl">
+          <aside className="fixed inset-y-0 left-0 w-72 bg-[#0F3D6E] text-white flex flex-col shadow-xl">
             <div className="h-16 px-4 flex items-center justify-between border-b border-white/10">
               <div className="flex items-center gap-2.5">
                 <img
@@ -430,7 +552,7 @@ export default function App() {
                   alt="New Sky HR"
                   className="h-8 w-8 rounded-lg bg-white p-0.5 object-contain"
                 />
-                <span className="font-bold text-sm">New Sky HR</span>
+                <span className="font-bold text-sm">{t('brandName')}</span>
               </div>
               <button
                 type="button"
@@ -452,12 +574,12 @@ export default function App() {
                       setActiveTab(item.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium cursor-pointer ${
-                      active ? 'bg-white text-blue-950' : 'text-sky-100 hover:bg-white/10'
+                    className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium cursor-pointer ${
+                      active ? 'bg-white text-[#0F3D6E] font-semibold' : 'text-sky-100 hover:bg-white/10'
                     }`}
                   >
                     <Icon className="h-4 w-4 shrink-0" />
-                    <span>{item.label}</span>
+                    <span>{t(item.labelKey)}</span>
                   </button>
                 );
               })}
@@ -466,10 +588,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => signOutUser()}
-                className="w-full flex items-center justify-center gap-2 rounded-lg border border-white/20 px-3 py-2 text-xs font-medium text-white cursor-pointer"
+                className="w-full flex items-center justify-center gap-2 rounded-xl border border-white/20 px-3 py-2 text-xs font-semibold text-white cursor-pointer"
               >
                 <LogOut className="h-3.5 w-3.5" />
-                <span>Sign Out</span>
+                <span>{t('signOut')}</span>
               </button>
             </div>
           </aside>
@@ -478,31 +600,32 @@ export default function App() {
 
       {/* Main Content */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 h-16 border-b border-slate-200 bg-white px-4 sm:px-6 flex items-center justify-between gap-4 no-print">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-30 h-16 border-b border-slate-200/80 bg-white/95 backdrop-blur-sm px-3 sm:px-6 flex items-center justify-between gap-2 no-print">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden rounded-lg p-2 text-slate-700 hover:bg-slate-100 cursor-pointer"
+              className="lg:hidden rounded-xl p-2 text-slate-700 hover:bg-slate-100 cursor-pointer"
               aria-label="Open menu"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <h1 className="text-base sm:text-lg font-bold text-slate-900 truncate">
-              {currentNav.label}
+            <h1 className="text-sm sm:text-lg font-bold text-[#0F3D6E] truncate">
+              {t(currentNav.labelKey)}
             </h1>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="hidden md:block">
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="hidden xl:block">
               <MonthCycleSelector monthKey={monthKey} onChange={setMonthKey} />
             </div>
+            <LanguageToggle />
             <PWAInstallButton variant="header" className="hidden sm:inline-flex" />
           </div>
         </header>
 
-        {/* Mobile Month Selector + Quick Toolbar */}
-        <div className="md:hidden px-4 pt-3 no-print flex flex-wrap items-center justify-between gap-2">
+        {/* Mobile/Tablet Month Selector + PWA Install Button */}
+        <div className="xl:hidden px-4 pt-3 no-print flex flex-wrap items-center justify-between gap-2">
           <MonthCycleSelector monthKey={monthKey} onChange={setMonthKey} compact />
           <PWAInstallButton variant="header" className="sm:hidden" />
         </div>
@@ -514,30 +637,30 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveTab('employees')}
-                className="rounded-lg bg-blue-900 hover:bg-blue-800 px-3.5 py-2 text-xs sm:text-sm font-medium text-white cursor-pointer"
+                className="rounded-xl bg-[#0F3D6E] hover:bg-[#0a2a4d] active:scale-95 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white cursor-pointer transition-all shadow-xs"
               >
-                + Add Employee / Import
+                {t('addEmployeeImport')}
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('checkinout')}
-                className="rounded-lg border border-blue-200 bg-white hover:bg-sky-50 px-3.5 py-2 text-xs sm:text-sm font-medium text-blue-950 cursor-pointer"
+                className="rounded-xl border border-slate-200 bg-white hover:bg-sky-50 hover:border-[#0EA5E9] active:scale-95 px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#0F3D6E] cursor-pointer transition-all"
               >
-                + Add Check-In/Out Entry
+                {t('addCheckInOut')}
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('leave')}
-                className="rounded-lg border border-blue-200 bg-white hover:bg-sky-50 px-3.5 py-2 text-xs sm:text-sm font-medium text-blue-950 cursor-pointer"
+                className="rounded-xl border border-slate-200 bg-white hover:bg-sky-50 hover:border-[#0EA5E9] active:scale-95 px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#0F3D6E] cursor-pointer transition-all"
               >
-                + Log Leave
+                {t('logLeave')}
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('ot')}
-                className="rounded-lg border border-blue-200 bg-white hover:bg-sky-50 px-3.5 py-2 text-xs sm:text-sm font-medium text-blue-950 cursor-pointer"
+                className="rounded-xl border border-slate-200 bg-white hover:bg-sky-50 hover:border-[#0EA5E9] active:scale-95 px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#0F3D6E] cursor-pointer transition-all"
               >
-                + Add OT Entry
+                {t('addOtEntry')}
               </button>
             </div>
           </div>
@@ -629,9 +752,9 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'payroll' && (
+          {currentTab === 'payroll' && (
             <PayrollView
-              role={profile.role}
+              role={userRole}
               adminUid={profile.uid}
               monthKey={monthKey}
               rows={computedPayrollRows}

@@ -29,7 +29,8 @@ import {
   saveLeaveRequest,
   saveOTClaim,
 } from '../services/firestoreService';
-import { ConfirmDialog, FieldLabel, Modal, STATUS_TEXT_COLOR, inputCls, selectCls } from './UI';
+import { ConfirmDialog, FieldLabel, Modal, StatusBadge, inputCls, selectCls } from './UI';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface CheckInOutViewProps {
   adminUid: string;
@@ -46,6 +47,7 @@ export const CheckInOutView: React.FC<CheckInOutViewProps> = ({
   entries,
   notify,
 }) => {
+  const { t } = useLanguage();
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<CheckInOutEntry | null>(null);
   const [toDelete, setToDelete] = useState<CheckInOutEntry | null>(null);
@@ -115,30 +117,30 @@ export const CheckInOutView: React.FC<CheckInOutViewProps> = ({
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-slate-600">
-          {filtered.length} clock-in/out entries in this cycle. Late tiers calculate after 09:00 AM.
+          {filtered.length} {t('clockEntriesNote')}
         </p>
         <button
           type="button"
           onClick={openAdd}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-blue-900 hover:bg-blue-800 px-3.5 py-2 text-sm font-medium text-white cursor-pointer whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F3D6E] hover:bg-[#0c3158] active:scale-95 px-3.5 py-2 text-sm font-semibold text-white cursor-pointer whitespace-nowrap transition-all"
         >
           <Plus className="h-4 w-4" />
-          <span>Add Check-In/Out</span>
+          <span>{t('addCheckInOutBtn')}</span>
         </button>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <div className="card-elevated overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs sm:text-sm">
-            <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+            <thead className="bg-slate-50/90 border-b border-slate-200 text-xs text-slate-600">
               <tr>
-                <th className="px-4 py-3 font-semibold">Date</th>
-                <th className="px-3 py-3 font-semibold">Employee</th>
-                <th className="px-3 py-3 font-semibold">Check-In</th>
-                <th className="px-3 py-3 font-semibold">Check-Out</th>
-                <th className="px-3 py-3 font-semibold text-right">Late</th>
-                <th className="px-3 py-3 font-semibold">Source</th>
-                <th className="px-4 py-3 font-semibold text-right">Actions</th>
+                <th className="px-4 py-3 font-semibold">{t('colDate')}</th>
+                <th className="px-3 py-3 font-semibold">{t('thEmployee')}</th>
+                <th className="px-3 py-3 font-semibold">{t('colCheckIn')}</th>
+                <th className="px-3 py-3 font-semibold">{t('colCheckOut')}</th>
+                <th className="px-3 py-3 font-semibold text-right">{t('status_late')}</th>
+                <th className="px-3 py-3 font-semibold">{t('sourceCol')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{t('actionsCol')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -150,7 +152,7 @@ export const CheckInOutView: React.FC<CheckInOutViewProps> = ({
                 </tr>
               ) : (
                 filtered.map((item) => (
-                  <tr key={item.id} className="hover:bg-slate-50">
+                  <tr key={item.id} className="hover:bg-slate-50/80">
                     <td className="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap">
                       {item.date}
                     </td>
@@ -159,11 +161,9 @@ export const CheckInOutView: React.FC<CheckInOutViewProps> = ({
                     <td className="px-3 py-2.5 font-mono tabular-nums">{item.checkOutTime || '—'}</td>
                     <td className="px-3 py-2.5 font-mono tabular-nums text-right">
                       {item.lateTier > 0 ? (
-                        <span className="text-amber-700 font-semibold">
-                          {item.lateMinutes}m · L{item.lateTier}
-                        </span>
+                        <StatusBadge tone="amber" label={`${item.lateMinutes}m · L${item.lateTier}`} />
                       ) : (
-                        <span className="text-emerald-700">On time</span>
+                        <StatusBadge tone="emerald" label={t('onTime')} />
                       )}
                     </td>
                     <td className="px-3 py-2.5 capitalize text-xs text-slate-600">{item.source}</td>
@@ -269,6 +269,7 @@ export const AttendanceMatrixView: React.FC<AttendanceMatrixProps> = ({
   holidays,
   notify,
 }) => {
+  const { t } = useLanguage();
   const cycle = useMemo(() => getPayrollCycle(monthKey), [monthKey]);
   const [cellEdit, setCellEdit] = useState<{
     emp: Employee;
@@ -312,21 +313,19 @@ export const AttendanceMatrixView: React.FC<AttendanceMatrixProps> = ({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-        <span>
-          Click any cell to edit status (P, H, WPL, Casual, Medical, Absent, Off) or Gazette override.
-        </span>
+        <span>{t('matrixHint')}</span>
         <span className="font-mono">
           {cycle.startDate} → {cycle.endDate} ({cycle.cycleDays} days)
         </span>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <div className="card-elevated overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-center text-[11px] border-collapse">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200">
+              <tr className="bg-slate-50/90 border-b border-slate-200">
                 <th className="sticky left-0 z-10 bg-slate-50 px-3 py-2 text-left font-semibold text-slate-700 min-w-[160px] border-r border-slate-200">
-                  Employee
+                  {t('thEmployee')}
                 </th>
                 {cycle.dates.map((d) => {
                   const hol = holidayMap.get(d);
@@ -510,6 +509,7 @@ export const LeaveAdminView: React.FC<LeaveAdminProps> = ({
   leaveRequests,
   notify,
 }) => {
+  const { t, tStatus } = useLanguage();
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<LeaveRequest | null>(null);
   const [toDelete, setToDelete] = useState<LeaveRequest | null>(null);
@@ -563,28 +563,30 @@ export const LeaveAdminView: React.FC<LeaveAdminProps> = ({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-slate-600">{filtered.length} leave record(s) in this cycle.</p>
+        <p className="text-sm text-slate-600">
+          {filtered.length} {t('leaveCountNote')}
+        </p>
         <button
           type="button"
           onClick={openAdd}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-blue-900 hover:bg-blue-800 px-3.5 py-2 text-sm font-medium text-white cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F3D6E] hover:bg-[#0c3158] active:scale-95 px-3.5 py-2 text-sm font-semibold text-white cursor-pointer transition-all"
         >
           <Plus className="h-4 w-4" />
-          <span>Log Leave</span>
+          <span>{t('logLeave')}</span>
         </button>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <div className="card-elevated overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs sm:text-sm">
-            <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+            <thead className="bg-slate-50/90 border-b border-slate-200 text-xs text-slate-600">
               <tr>
-                <th className="px-4 py-3 font-semibold">Date</th>
-                <th className="px-3 py-3 font-semibold">Employee</th>
-                <th className="px-3 py-3 font-semibold">Type / Duration</th>
-                <th className="px-3 py-3 font-semibold">Reason</th>
-                <th className="px-3 py-3 font-semibold">Status</th>
-                <th className="px-4 py-3 font-semibold text-right">Actions</th>
+                <th className="px-4 py-3 font-semibold">{t('colDate')}</th>
+                <th className="px-3 py-3 font-semibold">{t('thEmployee')}</th>
+                <th className="px-3 py-3 font-semibold">{t('typeDurationCol')}</th>
+                <th className="px-3 py-3 font-semibold">{t('reasonLabel')}</th>
+                <th className="px-3 py-3 font-semibold">{t('colStatus')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{t('actionsCol')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -596,7 +598,7 @@ export const LeaveAdminView: React.FC<LeaveAdminProps> = ({
                 </tr>
               ) : (
                 filtered.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-50">
+                  <tr key={row.id} className="hover:bg-slate-50/80">
                     <td className="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap">
                       {row.date}
                     </td>
@@ -606,9 +608,7 @@ export const LeaveAdminView: React.FC<LeaveAdminProps> = ({
                     </td>
                     <td className="px-3 py-2.5 text-slate-600 max-w-xs truncate">{row.reason}</td>
                     <td className="px-3 py-2.5">
-                      <span className={`text-xs font-semibold capitalize ${STATUS_TEXT_COLOR[row.status]}`}>
-                        {row.status}
-                      </span>
+                      <StatusBadge status={row.status} label={tStatus(row.status)} />
                     </td>
                     <td className="px-4 py-2.5 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
@@ -771,6 +771,7 @@ export const OTAdminView: React.FC<OTAdminProps> = ({
   otClaims,
   notify,
 }) => {
+  const { t, tStatus } = useLanguage();
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<OTClaim | null>(null);
   const [toDelete, setToDelete] = useState<OTClaim | null>(null);
@@ -819,29 +820,31 @@ export const OTAdminView: React.FC<OTAdminProps> = ({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-slate-600">{filtered.length} OT claim(s) in this cycle.</p>
+        <p className="text-sm text-slate-600">
+          {filtered.length} {t('otCountNote')}
+        </p>
         <button
           type="button"
           onClick={openAdd}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-blue-900 hover:bg-blue-800 px-3.5 py-2 text-sm font-medium text-white cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F3D6E] hover:bg-[#0c3158] active:scale-95 px-3.5 py-2 text-sm font-semibold text-white cursor-pointer transition-all"
         >
           <Plus className="h-4 w-4" />
-          <span>Add OT Entry</span>
+          <span>{t('addOtEntry')}</span>
         </button>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <div className="card-elevated overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs sm:text-sm">
-            <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+            <thead className="bg-slate-50/90 border-b border-slate-200 text-xs text-slate-600">
               <tr>
-                <th className="px-4 py-3 font-semibold">Date</th>
-                <th className="px-3 py-3 font-semibold">Employee</th>
-                <th className="px-3 py-3 font-semibold">Time</th>
-                <th className="px-3 py-3 font-semibold text-right">Hours</th>
-                <th className="px-3 py-3 font-semibold">Reason</th>
-                <th className="px-3 py-3 font-semibold">Status</th>
-                <th className="px-4 py-3 font-semibold text-right">Actions</th>
+                <th className="px-4 py-3 font-semibold">{t('colDate')}</th>
+                <th className="px-3 py-3 font-semibold">{t('thEmployee')}</th>
+                <th className="px-3 py-3 font-semibold">{t('timeCol')}</th>
+                <th className="px-3 py-3 font-semibold text-right">{t('hoursCol')}</th>
+                <th className="px-3 py-3 font-semibold">{t('reasonLabel')}</th>
+                <th className="px-3 py-3 font-semibold">{t('colStatus')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{t('actionsCol')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -853,7 +856,7 @@ export const OTAdminView: React.FC<OTAdminProps> = ({
                 </tr>
               ) : (
                 filtered.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-50">
+                  <tr key={row.id} className="hover:bg-slate-50/80">
                     <td className="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap">{row.date}</td>
                     <td className="px-3 py-2.5 font-medium text-slate-900">{row.employeeName}</td>
                     <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
@@ -864,9 +867,7 @@ export const OTAdminView: React.FC<OTAdminProps> = ({
                     </td>
                     <td className="px-3 py-2.5 text-slate-600 max-w-xs truncate">{row.reason}</td>
                     <td className="px-3 py-2.5">
-                      <span className={`text-xs font-semibold capitalize ${STATUS_TEXT_COLOR[row.status]}`}>
-                        {row.status}
-                      </span>
+                      <StatusBadge status={row.status} label={tStatus(row.status)} />
                     </td>
                     <td className="px-4 py-2.5 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">

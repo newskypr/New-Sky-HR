@@ -1,6 +1,6 @@
 import type { Timestamp } from 'firebase/firestore';
 
-export type UserRole = 'director' | 'hr' | 'staff';
+export type UserRole = 'director' | 'admin' | 'hr' | 'staff';
 export type UserStatus = 'pending' | 'approved' | 'rejected';
 
 export interface UserProfile {

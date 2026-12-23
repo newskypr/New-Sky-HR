@@ -4,7 +4,8 @@ import { connectGoogleCalendarToken, getCachedCalendarToken } from '../firebase'
 import type { HolidayRecord } from '../types';
 import { getMonthKeyForDate, getPayrollCycle, getTodayISO, isGazetteKeywordMatch } from '../utils/payroll';
 import { deleteHoliday, saveAppCalendarId, saveHoliday } from '../services/firestoreService';
-import { ConfirmDialog, FieldLabel, Modal, inputCls } from './UI';
+import { ConfirmDialog, FieldLabel, Modal, StatusBadge, inputCls } from './UI';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface HolidaysViewProps {
   adminUid: string;
@@ -21,6 +22,7 @@ export const HolidaysView: React.FC<HolidaysViewProps> = ({
   savedCalendarId,
   notify,
 }) => {
+  const { t } = useLanguage();
   const cycle = useMemo(() => getPayrollCycle(monthKey), [monthKey]);
   const [modalOpen, setModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -145,10 +147,10 @@ export const HolidaysView: React.FC<HolidaysViewProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div className="rounded-2xl border border-[#0EA5E9]/30 bg-sky-50/70 p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 shadow-xs">
         <div>
-          <h2 className="text-base font-semibold text-blue-950">
-            Gazetted Days &amp; Google Calendar Auto-Sync
+          <h2 className="text-base font-bold text-[#0F3D6E]">
+            {t('gazetteTitle')}
           </h2>
           <p className="text-xs sm:text-sm text-slate-700 mt-0.5">
             Automatically detects events containing <strong>Gazette</strong>,{' '}
@@ -162,49 +164,49 @@ export const HolidaysView: React.FC<HolidaysViewProps> = ({
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs sm:text-sm font-medium text-blue-950 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#0EA5E9]/30 bg-white hover:bg-slate-50 active:scale-95 px-3 py-2 text-xs sm:text-sm font-semibold text-[#0F3D6E] cursor-pointer transition-all"
           >
             <Settings2 className="h-4 w-4" />
-            <span>Calendar ID</span>
+            <span>{t('calendarIdBtn')}</span>
           </button>
           <button
             type="button"
             onClick={handleSyncCalendar}
             disabled={syncing}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-900 hover:bg-blue-800 px-3.5 py-2 text-xs sm:text-sm font-medium text-white cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F3D6E] hover:bg-[#0c3158] active:scale-95 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white cursor-pointer disabled:opacity-60 whitespace-nowrap transition-all"
           >
             <CalendarSync className="h-4 w-4" />
-            <span>{syncing ? 'Syncing...' : 'Connect & Sync Google Calendar'}</span>
+            <span>{syncing ? t('syncingBtn') : t('syncCalendarBtn')}</span>
           </button>
           <button
             type="button"
             onClick={openAdd}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-900 bg-white hover:bg-blue-50 px-3.5 py-2 text-xs sm:text-sm font-medium text-blue-950 cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#0F3D6E] bg-white hover:bg-sky-50 active:scale-95 px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#0F3D6E] cursor-pointer whitespace-nowrap transition-all"
           >
             <Plus className="h-4 w-4" />
-            <span>Add Holiday Manually</span>
+            <span>{t('addHolidayManualBtn')}</span>
           </button>
         </div>
       </div>
 
       {/* Active Cycle Holidays */}
-      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <div className="card-elevated overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-900">
-            Holidays in {cycle.label} Cycle ({cycleHolidays.length})
+          <h3 className="text-sm font-bold text-[#0F3D6E]">
+            {cycle.label} ({cycleHolidays.length})
           </h3>
-          <span className="text-xs text-slate-500">All saved holidays: {holidays.length}</span>
+          <span className="text-xs text-slate-500">Total: {holidays.length}</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs sm:text-sm">
-            <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+            <thead className="bg-slate-50/90 border-b border-slate-200 text-xs text-slate-600">
               <tr>
-                <th className="px-4 py-3 font-semibold">Date</th>
-                <th className="px-3 py-3 font-semibold">Holiday Title</th>
-                <th className="px-3 py-3 font-semibold">Type</th>
-                <th className="px-3 py-3 font-semibold">Pay Rate</th>
-                <th className="px-3 py-3 font-semibold">Source</th>
-                <th className="px-4 py-3 font-semibold text-right">Actions</th>
+                <th className="px-4 py-3 font-semibold">{t('colDate')}</th>
+                <th className="px-3 py-3 font-semibold">{t('holidayTitleCol')}</th>
+                <th className="px-3 py-3 font-semibold">{t('typeCol')}</th>
+                <th className="px-3 py-3 font-semibold">{t('payRateCol')}</th>
+                <th className="px-3 py-3 font-semibold">{t('sourceCol')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{t('actionsCol')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -216,15 +218,16 @@ export const HolidaysView: React.FC<HolidaysViewProps> = ({
                 </tr>
               ) : (
                 cycleHolidays.map((h) => (
-                  <tr key={h.date} className="hover:bg-slate-50">
+                  <tr key={h.date} className="hover:bg-slate-50/80">
                     <td className="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap font-medium">
                       {h.date}
                     </td>
                     <td className="px-3 py-2.5 text-slate-900 font-medium">{h.title}</td>
                     <td className="px-3 py-2.5">
-                      <span className={h.isGazetted ? 'text-blue-900 font-semibold' : 'text-slate-600'}>
-                        {h.isGazetted ? 'Gazetted (PH)' : 'Company Holiday'}
-                      </span>
+                      <StatusBadge
+                        tone={h.isGazetted ? 'sky' : 'slate'}
+                        label={h.isGazetted ? t('gazettedPh') : t('companyHoliday')}
+                      />
                     </td>
                     <td className="px-3 py-2.5 font-mono tabular-nums">{h.multiplier}x</td>
                     <td className="px-3 py-2.5 text-xs text-slate-600 capitalize">
