@@ -457,9 +457,44 @@ const TRANSLATIONS = {
   linkedEmployeeCol: { en: 'Linked Employee', my: 'ချိတ်ဆက်ထားသော ဝန်ထမ်း' },
   qrUrlLabel: { en: 'Web App URL for Staff QR Code', my: 'ဝန်ထမ်း QR ကုဒ်အတွက် Web App လင့်ခ်' },
   copyLink: { en: 'Copy Link', my: 'လင့်ခ် ကူးမည်' },
-  copiedLabel: { en: 'Copied', my: 'ကူးပြီးပါပြီ' },
-  downloadPng: { en: 'Download PNG', my: 'PNG ဒေါင်းလုပ်' },
+  copiedLabel: { en: 'Copied!', my: 'ကူးပြီးပါပြီ!' },
+  shareLink: { en: 'Share Link', my: 'မျှဝေမည်' },
+  openLink: { en: 'Open Link', my: 'လင့်ခ် ဖွင့်မည်' },
+  downloadPng: { en: 'Download QR PNG', my: 'QR ပုံ ဒေါင်းလုပ်' },
+  downloadPoster: { en: 'Save Poster Image', my: 'ပိုစတာပုံ သိမ်းမည်' },
   printQrPoster: { en: 'Print A4 Poster', my: 'A4 ပိုစတာ ပရင့်' },
+  useLiveVercelLink: { en: 'Use Live Vercel Link', my: 'Vercel လင့်ခ် ပြန်သုံးမည်' },
+  qrReadyBadge: { en: 'Ready to share & scan', my: 'စကန်ဖတ်/မျှဝေရန် အဆင်သင့်' },
+  qrInvalidWarn: {
+    en: 'Please enter a valid web address (e.g. https://new-sky-hr-payroll.vercel.app).',
+    my: 'မှန်ကန်သော Web လင့်ခ် ထည့်ပါ (ဥပမာ - https://new-sky-hr-payroll.vercel.app)။',
+  },
+  qrPreviewWarn: {
+    en: 'This looks like a local or preview link and may not open on staff phones. Tap "Use Live Vercel Link" below before sharing or printing.',
+    my: 'ဤလင့်ခ်သည် preview / local လင့်ခ်ဖြစ်သောကြောင့် ဝန်ထမ်းဖုန်းများတွင် ဖွင့်မရနိုင်ပါ။ အောက်က "Vercel လင့်ခ် ပြန်သုံးမည်" ကို နှိပ်ပါ။',
+  },
+  qrPosterTitle: { en: 'New Sky HR & Payroll App', my: 'New Sky HR & Payroll အက်ပ်' },
+  qrPosterSub: {
+    en: 'Scan with your phone camera to check in, request leave or OT, confirm monthly hours, and view payslips.',
+    my: 'အလုပ်ဝင်/ထွက်၊ ခွင့်/OT တင်ရန်၊ လစဉ်အလုပ်ချိန်စစ်ရန်နှင့် လစာဖြတ်ပိုင်းကြည့်ရန် ဖုန်းကင်မရာဖြင့် စကန်ဖတ်ပါ။',
+  },
+  qrStep1Title: { en: '1. Scan QR', my: '၁။ QR စကန်ဖတ်ပါ' },
+  qrStep1Desc: {
+    en: 'Open with iPhone or Android camera',
+    my: 'iPhone သို့မဟုတ် Android ကင်မရာဖြင့် ဖွင့်ပါ',
+  },
+  qrStep2Title: { en: '2. Sign In', my: '၂။ အကောင့်ဝင်ပါ' },
+  qrStep2Desc: { en: 'Use your company Gmail account', my: 'Gmail အကောင့်ဖြင့် ဝင်ရောက်ပါ' },
+  qrStep3Title: { en: '3. Install App', my: '၃။ ဖုန်းပေါ်တင်ပါ' },
+  qrStep3Desc: {
+    en: 'Tap "Install App" to add Home Screen icon',
+    my: '"ဖုန်းပေါ်တင်ရန်" ကိုနှိပ်ပြီး Home Screen ထည့်ပါ',
+  },
+  qrMessageTitle: {
+    en: 'Ready-to-Send Staff Message (Viber / Telegram / Messenger)',
+    my: 'ဝန်ထမ်း Group သို့ ပို့ရန် အသင့်စာသား (Viber / Telegram / Messenger)',
+  },
+  copyMessage: { en: 'Copy Message', my: 'စာသား ကူးမည်' },
 } as const;
 
 export type TranslationKey = keyof typeof TRANSLATIONS;
