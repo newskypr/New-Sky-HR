@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -13,9 +13,8 @@ import {
 import { useLanguage } from '../contexts/LanguageContext';
 
 const APP_URL = 'https://new-sky-hr-payroll.vercel.app';
-const QR_IMAGE_URL =
-  'https://api.qrserver.com/v1/create-qr-code/?size=400x400&margin=16&data=https://new-sky-hr-payroll.vercel.app';
-const OFFLINE_BACKUP_QR_URL = '/newsky-staff-qr.png';
+const PRIMARY_QR_IMAGE_URL = '/newsky-staff-qr.png?v=2';
+const FALLBACK_QR_IMAGE_URL = `https://api.qrserver.com/v1/create-qr-code/?size=370x370&ecc=M&qzone=4&margin=0&data=${encodeURIComponent(APP_URL)}`;
 const COPIED_TOAST = 'Copied! / ကူးယူပြီးပါပြီ';
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
@@ -68,22 +67,29 @@ interface QrCodeViewProps {
 export const QrCodeView: React.FC<QrCodeViewProps> = ({ notify, onBack }) => {
   const { lang } = useLanguage();
   const [imgStatus, setImgStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
-  const [imgSrc, setImgSrc] = useState<string>(QR_IMAGE_URL);
+  const [imgSrc, setImgSrc] = useState<string>(PRIMARY_QR_IMAGE_URL);
   const [retryCount, setRetryCount] = useState(0);
   const [copied, setCopied] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
+      setImgStatus('loaded');
+    }
+  }, [imgSrc, retryCount]);
 
   const isMy = lang === 'my';
 
   const handleRetryQr = () => {
     setImgStatus('loading');
     setRetryCount((c) => c + 1);
-    setImgSrc(`${QR_IMAGE_URL}&_r=${Date.now()}`);
+    setImgSrc(`${PRIMARY_QR_IMAGE_URL}&_r=${Date.now()}`);
   };
 
   const handleUseBackupQr = () => {
     setImgStatus('loading');
-    setImgSrc(OFFLINE_BACKUP_QR_URL);
+    setImgSrc(FALLBACK_QR_IMAGE_URL);
   };
 
   const handleCopyLink = async () => {
@@ -132,7 +138,7 @@ export const QrCodeView: React.FC<QrCodeViewProps> = ({ notify, onBack }) => {
       );
     } catch {
       try {
-        const backupResponse = await fetch(OFFLINE_BACKUP_QR_URL);
+        const backupResponse = await fetch(FALLBACK_QR_IMAGE_URL);
         if (!backupResponse.ok) throw new Error('Backup QR fetch failed');
         const backupBlob = await backupResponse.blob();
         triggerDownload(backupBlob, 'new-sky-hr-qr.png');
@@ -230,14 +236,21 @@ export const QrCodeView: React.FC<QrCodeViewProps> = ({ notify, onBack }) => {
               </div>
             ) : (
               <img
+                ref={imgRef}
                 key={`${imgSrc}-${retryCount}`}
                 src={imgSrc}
                 alt="QR code for https://new-sky-hr-payroll.vercel.app"
-                width={400}
-                height={400}
+                width={740}
+                height={740}
                 onLoad={() => setImgStatus('loaded')}
-                onError={() => setImgStatus('error')}
-                className="h-60 w-60 sm:h-72 sm:w-72 rounded-xl object-contain block"
+                onError={() => {
+                  if (imgSrc !== FALLBACK_QR_IMAGE_URL) {
+                    setImgSrc(FALLBACK_QR_IMAGE_URL);
+                  } else {
+                    setImgStatus('error');
+                  }
+                }}
+                className="h-64 w-64 sm:h-80 sm:w-80 object-contain block [image-rendering:pixelated]"
               />
             )}
           </div>
