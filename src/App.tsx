@@ -118,6 +118,15 @@ export default function App() {
   const [loadTimedOut, setLoadTimedOut] = useState(false);
 
   const [activeTab, setActiveTab] = useState<AdminTab>('staff_portal');
+  const previousTabRef = React.useRef<AdminTab>('dashboard');
+  const navigateToTab = (next: AdminTab) => {
+    setActiveTab((prev) => {
+      if (prev !== next && prev !== 'qr_code') {
+        previousTabRef.current = prev;
+      }
+      return next;
+    });
+  };
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [monthKey, setMonthKey] = useState(getDefaultMonthKey());
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
@@ -500,7 +509,7 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => navigateToTab(item.id)}
                 className={`w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-medium transition-all cursor-pointer ${
                   active
                     ? 'bg-white text-[#0F3D6E] shadow-xs font-semibold'
@@ -571,7 +580,7 @@ export default function App() {
                     key={item.id}
                     type="button"
                     onClick={() => {
-                      setActiveTab(item.id);
+                      navigateToTab(item.id);
                       setMobileMenuOpen(false);
                     }}
                     className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium cursor-pointer ${
@@ -674,7 +683,7 @@ export default function App() {
               leaveRequests={leaveRequests.filter((l) => l.monthKey === monthKey)}
               otClaims={otClaims.filter((o) => o.monthKey === monthKey)}
               monthLabel={cycle.label}
-              onNavigate={setActiveTab}
+              onNavigate={navigateToTab}
               onSeedSampleData={handleSeedSampleData}
               seeding={seeding}
             />
@@ -790,7 +799,12 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'qr_code' && <QrCodeView notify={notify} />}
+          {activeTab === 'qr_code' && (
+            <QrCodeView
+              notify={notify}
+              onBack={() => setActiveTab(previousTabRef.current || 'dashboard')}
+            />
+          )}
 
           {activeTab === 'users' && isDirector && (
             <UserManagementView
