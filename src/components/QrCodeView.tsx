@@ -6,80 +6,42 @@ import {
   Download,
   Printer,
   ExternalLink,
-  AlertTriangle,
   Share2,
-  RotateCcw,
   Image as ImageIcon,
   MessageSquare,
   CheckCircle2,
+  X,
+  Smartphone,
 } from 'lucide-react';
 import { FieldLabel, StatusBadge, inputCls } from './UI';
 import { useLanguage } from '../contexts/LanguageContext';
 
 const PRODUCTION_APP_URL = 'https://new-sky-hr-payroll.vercel.app';
-const STORAGE_KEY = 'newsky_staff_qr_url';
+const COPY_SUCCESS_MESSAGE = 'Link copied! / လင့်ခ်ကို ကူးယူပြီးပါပြီ';
 
-function isPreviewOrLocalUrl(raw: string): boolean {
-  const lower = raw.toLowerCase();
-  return (
-    lower.includes('ais-pre-') ||
-    lower.includes('ais-dev-') ||
-    lower.includes('localhost') ||
-    lower.includes('127.0.0.1')
-  );
-}
-
-function normalizeWebUrl(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  // Auto-prepend https:// when user types a bare domain like new-sky-hr-payroll.vercel.app
-  if (/^[a-z0-9.-]+\.[a-z]{2,}(?:\/.*)?$/i.test(trimmed)) {
-    return `https://${trimmed}`;
-  }
-  return trimmed;
-}
-
-function isValidHttpUrl(raw: string): boolean {
-  try {
-    const parsed = new URL(raw);
-    return (
-      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
-      Boolean(parsed.hostname) &&
-      parsed.hostname.includes('.')
-    );
-  } catch {
-    return false;
-  }
-}
-
-function getInitialStaffUrl(): string {
-  if (typeof window !== 'undefined') {
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved && isValidHttpUrl(saved) && !isPreviewOrLocalUrl(saved)) {
-        return saved;
-      }
-    } catch {
-      // ignore storage errors
-    }
-    const { origin, hostname } = window.location;
-    const isLocal = hostname === 'localhost' || hostname === '127.0.0.1';
-    const isPreview = hostname.startsWith('ais-dev-') || hostname.startsWith('ais-pre-');
-    if (origin.startsWith('https://') && !isLocal && !isPreview) {
-      return origin;
-    }
+function getLiveAppUrl(): string {
+  if (typeof window !== 'undefined' && window.location.origin.includes('vercel.app')) {
+    return window.location.origin;
   }
   return PRODUCTION_APP_URL;
 }
 
+function isIOSDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return (
+    /iPad|iPhone|iPod/.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+}
+
 async function copyTextReliable(text: string): Promise<boolean> {
-  if (navigator.clipboard && window.isSecureContext) {
+  if (typeof navigator !== 'undefined' && navigator.clipboard && window.isSecureContext) {
     try {
       await navigator.clipboard.writeText(text);
       return true;
     } catch {
-      // fall through to textarea fallback
+      // fall through to hidden textarea fallback
     }
   }
   try {
@@ -89,6 +51,7 @@ async function copyTextReliable(text: string): Promise<boolean> {
     ta.style.position = 'fixed';
     ta.style.top = '-9999px';
     ta.style.left = '-9999px';
+    ta.style.opacity = '0';
     document.body.appendChild(ta);
     ta.focus();
     ta.select();
@@ -123,99 +86,123 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+function dataUrlToBlob(dataUrl: string): Blob {
+  const [header, base64] = dataUrl.split(',');
+  const mimeMatch = header.match(/:(.*?);/);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
+
 interface QrCodeViewProps {
   notify: (msg: string, type?: 'success' | 'error') => void;
 }
 
 export const QrCodeView: React.FC<QrCodeViewProps> = ({ notify }) => {
   const { t, lang } = useLanguage();
-  const [urlInput, setUrlInput] = useState(getInitialStaffUrl);
-  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const appUrl = useMemo(() => getLiveAppUrl(), []);
+  const isIOS = useMemo(() => isIOSDevice(), []);
+
+  const [qrReady, setQrReady] = useState(false);
   const [qrError, setQrError] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedMsg, setCopiedMsg] = useState(false);
   const [downloadingPoster, setDownloadingPoster] = useState(false);
+  const [iosPreviewUrl, setIosPreviewUrl] = useState<string | null>(null);
+  const [showIosTip, setShowIosTip] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  const normalizedUrl = useMemo(() => normalizeWebUrl(urlInput), [urlInput]);
-  const validUrl = useMemo(() => isValidHttpUrl(normalizedUrl), [normalizedUrl]);
-  const isLocalOrPreview = useMemo(() => isPreviewOrLocalUrl(normalizedUrl), [normalizedUrl]);
-
-  // Persist valid production URL locally so admin keeps their chosen link
+  // Render crisp 512x512 QR code directly on the visible <canvas> with generous white margin
   useEffect(() => {
-    if (validUrl && !isLocalOrPreview) {
-      try {
-        window.localStorage.setItem(STORAGE_KEY, normalizedUrl);
-      } catch {
-        // ignore storage errors
-      }
-    }
-  }, [validUrl, isLocalOrPreview, normalizedUrl]);
-
-  // Generate crisp, high-contrast QR code onto both canvas & PNG data URL
-  useEffect(() => {
-    if (!validUrl) {
-      setQrDataUrl('');
-      setQrError(false);
-      return;
-    }
+    const canvas = canvasRef.current;
+    if (!canvas) return;
     let cancelled = false;
     setQrError(false);
 
-    const options: QRCode.QRCodeToDataURLOptions = {
-      width: 1024,
+    QRCode.toCanvas(canvas, appUrl, {
+      width: 512,
       margin: 4,
       errorCorrectionLevel: 'H',
       color: { dark: '#000000', light: '#ffffff' },
-    };
-
-    QRCode.toDataURL(normalizedUrl, options)
-      .then((data) => {
+    })
+      .then(() => {
         if (!cancelled) {
-          setQrDataUrl(data);
+          setQrReady(true);
         }
       })
       .catch(() => {
         if (!cancelled) {
+          setQrReady(false);
           setQrError(true);
-          setQrDataUrl('');
         }
       });
-
-    if (canvasRef.current) {
-      QRCode.toCanvas(canvasRef.current, normalizedUrl, {
-        width: 320,
-        margin: 4,
-        errorCorrectionLevel: 'H',
-        color: { dark: '#000000', light: '#ffffff' },
-      }).catch(() => {
-        if (!cancelled) setQrError(true);
-      });
-    }
 
     return () => {
       cancelled = true;
     };
-  }, [normalizedUrl, validUrl]);
+  }, [appUrl]);
 
   const staffMessage = useMemo(() => {
-    const link = validUrl ? normalizedUrl : PRODUCTION_APP_URL;
     if (lang === 'my') {
-      return `New Sky Travel & Tours ဝန်ထမ်းများအတွက် HR & Payroll Web App လင့်ခ်ဖြစ်ပါသည်။\n\n${link}\n\n၁။ Chrome (Android) သို့မဟုတ် Safari (iPhone) ဖြင့် ဖွင့်ပါ\n၂။ ကုမ္ပဏီ Gmail အကောင့်ဖြင့် ဝင်ရောက်ပါ\n၃။ "ဖုန်းပေါ်တင်ရန်" ကိုနှိပ်ပြီး Home Screen ပေါ်တွင် ထည့်ထားပါ`;
+      return `New Sky Travel & Tours ဝန်ထမ်းများအတွက် HR & Payroll Web App လင့်ခ်ဖြစ်ပါသည်။\n\n${appUrl}\n\n၁။ Chrome (Android) သို့မဟုတ် Safari (iPhone) ဖြင့် ဖွင့်ပါ\n၂။ ကုမ္ပဏီ Gmail အကောင့်ဖြင့် ဝင်ရောက်ပါ\n၃။ "ဖုန်းပေါ်တင်ရန်" ကိုနှိပ်ပြီး Home Screen ပေါ်တွင် ထည့်ထားပါ`;
     }
-    return `New Sky Travel & Tours — Staff HR & Payroll Web App:\n\n${link}\n\n1. Open in Chrome (Android) or Safari (iPhone)\n2. Sign in with your company Gmail account\n3. Tap "Install App" to add the shortcut to your Home Screen`;
-  }, [lang, normalizedUrl, validUrl]);
+    return `New Sky Travel & Tours — Staff HR & Payroll Web App:\n\n${appUrl}\n\n1. Open in Chrome (Android) or Safari (iPhone)\n2. Sign in with your company Gmail account\n3. Tap "Install App" to add the shortcut to your Home Screen`;
+  }, [appUrl, lang]);
+
+  const buildPaddedQrDataUrl = (): string | null => {
+    const qrCanvas = canvasRef.current;
+    if (!qrCanvas || !qrReady) return null;
+
+    const qrDrawSize = 512;
+    const pad = 48;
+    const topHeaderH = 92;
+    const bottomFooterH = 72;
+    const exportCanvas = document.createElement('canvas');
+    exportCanvas.width = qrDrawSize + pad * 2;
+    exportCanvas.height = topHeaderH + qrDrawSize + bottomFooterH + pad;
+    const ctx = exportCanvas.getContext('2d');
+    if (!ctx) return null;
+
+    // Pure white background for maximum camera scan reliability
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
+
+    // Title
+    ctx.fillStyle = '#0f3d6e';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 34px Inter, sans-serif';
+    ctx.fillText('New Sky HR & Payroll', exportCanvas.width / 2, 58);
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = '18px Inter, sans-serif';
+    ctx.fillText('Scan to open Staff Portal', exportCanvas.width / 2, 86);
+
+    // Subtle frame around QR canvas
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(pad - 6, topHeaderH - 6, qrDrawSize + 12, qrDrawSize + 12);
+
+    // Draw directly from the visible QR <canvas>
+    ctx.drawImage(qrCanvas, pad, topHeaderH, qrDrawSize, qrDrawSize);
+
+    // Clickable URL caption underneath
+    ctx.fillStyle = '#0f3d6e';
+    ctx.font = 'bold 20px monospace';
+    ctx.fillText(appUrl, exportCanvas.width / 2, topHeaderH + qrDrawSize + 44);
+
+    return exportCanvas.toDataURL('image/png');
+  };
 
   const handleCopyLink = async () => {
-    if (!validUrl) {
-      notify(t('qrInvalidWarn'), 'error');
-      return;
-    }
-    const ok = await copyTextReliable(normalizedUrl);
+    const ok = await copyTextReliable(appUrl);
     if (ok) {
       setCopiedLink(true);
-      notify(lang === 'my' ? 'လင့်ခ် ကူးပြီးပါပြီ။' : 'Staff app link copied to clipboard.');
-      window.setTimeout(() => setCopiedLink(false), 2000);
+      notify(COPY_SUCCESS_MESSAGE);
+      window.setTimeout(() => setCopiedLink(false), 2500);
     } else {
       notify(
         lang === 'my'
@@ -238,48 +225,60 @@ export const QrCodeView: React.FC<QrCodeViewProps> = ({ notify }) => {
   };
 
   const handleShareLink = async () => {
-    if (!validUrl) {
-      notify(t('qrInvalidWarn'), 'error');
-      return;
-    }
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
           title: 'New Sky HR & Payroll',
-          text:
-            lang === 'my'
-              ? 'New Sky HR & Payroll ဝန်ထမ်း ပေါ်တယ် လင့်ခ်'
-              : 'Open the New Sky HR & Payroll Staff Portal:',
-          url: normalizedUrl,
+          text: 'Open New Sky HR & Payroll App',
+          url: appUrl,
         });
         return;
       } catch (err) {
+        // User dismissed the native share sheet
         if (err instanceof Error && err.name === 'AbortError') return;
+        // Otherwise fall back to copying the link
       }
     }
     await handleCopyLink();
   };
 
-  const handleDownloadQR = async () => {
-    if (!validUrl || !qrDataUrl) {
-      notify(t('qrInvalidWarn'), 'error');
+  const handleDownloadQR = () => {
+    const qrCanvas = canvasRef.current;
+    if (!qrCanvas || !qrReady) {
+      notify(
+        lang === 'my' ? 'QR ကုဒ် မပြည့်စုံသေးပါ။ ခဏစောင့်ပါ။' : 'QR code is still loading. Please try again.',
+        'error',
+      );
       return;
     }
+
     try {
-      const res = await fetch(qrDataUrl);
-      const blob = await res.blob();
-      triggerBlobDownload(blob, 'NewSky_HR_Staff_QR.png');
-      notify(lang === 'my' ? 'QR ကုဒ် ပုံ ဒေါင်းလုပ်ပြီးပါပြီ။' : 'QR code PNG downloaded.');
+      const paddedDataUrl = buildPaddedQrDataUrl() || qrCanvas.toDataURL('image/png');
+      const blob = dataUrlToBlob(paddedDataUrl);
+
+      if (isIOS) {
+        // On iOS Safari, <a download> can be blocked; open an in-app preview for tap-and-hold Save to Photos
+        setIosPreviewUrl(paddedDataUrl);
+        setShowIosTip(true);
+      }
+
+      triggerBlobDownload(blob, 'new-sky-hr-qr.png');
+      notify(
+        isIOS
+          ? 'Tap and hold the QR image to Save to Photos / ပုံကို ဖိထားပြီး Photos ထဲသို့ သိမ်းနိုင်ပါသည်'
+          : lang === 'my'
+            ? 'new-sky-hr-qr.png ဒေါင်းလုပ်ပြီးပါပြီ။'
+            : 'Downloaded new-sky-hr-qr.png',
+      );
     } catch {
-      notify('Could not download QR image — please long-press the QR code to save it.', 'error');
+      notify('Could not export QR image — please long-press the QR code to save it.', 'error');
     }
   };
 
   const handleDownloadPoster = async () => {
-    if (!validUrl || !qrDataUrl) {
-      notify(t('qrInvalidWarn'), 'error');
-      return;
-    }
+    const qrCanvas = canvasRef.current;
+    if (!qrCanvas || !qrReady) return;
+
     setDownloadingPoster(true);
     try {
       const width = 1080;
@@ -324,7 +323,7 @@ export const QrCodeView: React.FC<QrCodeViewProps> = ({ notify }) => {
         const drawH = logoImg.height * ratio;
         ctx.drawImage(logoImg, (width - drawW) / 2, pad + 32 + (pillH - drawH) / 2, drawW, drawH);
       } catch {
-        // continue without logo if blocked
+        // continue without logo if unavailable
       }
 
       ctx.fillStyle = '#ffffff';
@@ -337,7 +336,7 @@ export const QrCodeView: React.FC<QrCodeViewProps> = ({ notify }) => {
       ctx.font = '26px Inter, sans-serif';
       ctx.fillText('Scan with iPhone or Android camera to open Staff Portal', width / 2, 345);
 
-      // QR frame
+      // QR frame directly drawn from live QR <canvas>
       const qrSize = 620;
       const qrX = (width - qrSize) / 2;
       const qrY = 395;
@@ -349,8 +348,7 @@ export const QrCodeView: React.FC<QrCodeViewProps> = ({ notify }) => {
       ctx.fill();
       ctx.stroke();
 
-      const qrImg = await loadImage(qrDataUrl);
-      ctx.drawImage(qrImg, qrX, qrY, qrSize, qrSize);
+      ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
 
       // 3-step guide
       const stepY = 1090;
@@ -379,16 +377,18 @@ export const QrCodeView: React.FC<QrCodeViewProps> = ({ notify }) => {
       // URL footer
       ctx.fillStyle = '#0f3d6e';
       ctx.font = 'bold 24px monospace';
-      const displayUrl = normalizedUrl.length > 52 ? `${normalizedUrl.slice(0, 49)}...` : normalizedUrl;
-      ctx.fillText(displayUrl, width / 2, 1305);
+      ctx.fillText(appUrl, width / 2, 1305);
 
       ctx.fillStyle = '#64748b';
       ctx.font = '22px Inter, sans-serif';
       ctx.fillText('New Sky Travel & Tours Company', width / 2, 1358);
 
-      const blob = await new Promise<Blob | null>((resolve) => poster.toBlob(resolve, 'image/png'));
-      if (!blob) throw new Error('Poster export failed');
-      triggerBlobDownload(blob, 'NewSky_HR_Staff_QR_Poster.png');
+      const posterDataUrl = poster.toDataURL('image/png');
+      if (isIOS) {
+        setIosPreviewUrl(posterDataUrl);
+        setShowIosTip(true);
+      }
+      triggerBlobDownload(dataUrlToBlob(posterDataUrl), 'NewSky_HR_Staff_QR_Poster.png');
       notify(lang === 'my' ? 'ပိုစတာပုံ သိမ်းပြီးပါပြီ။' : 'QR Poster image saved.');
     } catch {
       notify('Could not generate poster image. Please use Print A4 Poster or Download QR PNG.', 'error');
@@ -404,31 +404,18 @@ export const QrCodeView: React.FC<QrCodeViewProps> = ({ notify }) => {
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <FieldLabel htmlFor="qr-url">{t('qrUrlLabel')}</FieldLabel>
-            {validUrl && !isLocalOrPreview && (
-              <StatusBadge tone="emerald" label={t('qrReadyBadge')} />
-            )}
+            <StatusBadge tone="emerald" label={t('qrReadyBadge')} />
           </div>
           <div className="flex flex-col sm:flex-row gap-2">
             <input
               id="qr-url"
               type="url"
-              inputMode="url"
-              value={urlInput}
-              onChange={(e) => setUrlInput(e.target.value)}
+              readOnly
+              value={appUrl}
               onFocus={(e) => e.currentTarget.select()}
-              placeholder="https://new-sky-hr-payroll.vercel.app"
-              className={`${inputCls} flex-1 font-mono text-xs sm:text-sm`}
+              onClick={(e) => e.currentTarget.select()}
+              className={`${inputCls} flex-1 font-mono text-xs sm:text-sm bg-slate-50 text-[#0F3D6E] font-semibold cursor-text`}
             />
-            {normalizedUrl !== PRODUCTION_APP_URL && (
-              <button
-                type="button"
-                onClick={() => setUrlInput(PRODUCTION_APP_URL)}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 active:scale-95 px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#0F3D6E] cursor-pointer whitespace-nowrap transition-all"
-              >
-                <RotateCcw className="h-4 w-4" />
-                <span>{t('useLiveVercelLink')}</span>
-              </button>
-            )}
           </div>
         </div>
 
@@ -437,8 +424,7 @@ export const QrCodeView: React.FC<QrCodeViewProps> = ({ notify }) => {
           <button
             type="button"
             onClick={handleCopyLink}
-            disabled={!validUrl}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0F3D6E] hover:bg-[#0c3158] active:scale-95 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-white cursor-pointer disabled:opacity-50 transition-all"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0F3D6E] hover:bg-[#0c3158] active:scale-95 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-white cursor-pointer transition-all"
           >
             {copiedLink ? <Check className="h-4 w-4 text-emerald-300" /> : <Copy className="h-4 w-4" />}
             <span>{copiedLink ? t('copiedLabel') : t('copyLink')}</span>
@@ -447,34 +433,26 @@ export const QrCodeView: React.FC<QrCodeViewProps> = ({ notify }) => {
           <button
             type="button"
             onClick={handleShareLink}
-            disabled={!validUrl}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 active:scale-95 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-white cursor-pointer disabled:opacity-50 transition-all"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 active:scale-95 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-white cursor-pointer transition-all"
           >
             <Share2 className="h-4 w-4" />
             <span>{t('shareLink')}</span>
           </button>
 
-          {validUrl ? (
-            <a
-              href={normalizedUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 active:scale-95 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#0F3D6E] transition-all"
-            >
-              <ExternalLink className="h-4 w-4" />
-              <span>{t('openLink')}</span>
-            </a>
-          ) : (
-            <span className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-400">
-              <ExternalLink className="h-4 w-4" />
-              <span>{t('openLink')}</span>
-            </span>
-          )}
+          <a
+            href={appUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 active:scale-95 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#0F3D6E] transition-all"
+          >
+            <ExternalLink className="h-4 w-4" />
+            <span>{t('openLink')}</span>
+          </a>
 
           <button
             type="button"
             onClick={handleDownloadQR}
-            disabled={!validUrl || !qrDataUrl}
+            disabled={!qrReady}
             className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 active:scale-95 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer disabled:opacity-50 transition-all"
           >
             <Download className="h-4 w-4" />
@@ -484,7 +462,7 @@ export const QrCodeView: React.FC<QrCodeViewProps> = ({ notify }) => {
           <button
             type="button"
             onClick={handleDownloadPoster}
-            disabled={!validUrl || !qrDataUrl || downloadingPoster}
+            disabled={!qrReady || downloadingPoster}
             className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#0EA5E9]/30 bg-sky-50 hover:bg-sky-100 active:scale-95 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#0F3D6E] cursor-pointer disabled:opacity-50 transition-all"
           >
             <ImageIcon className="h-4 w-4" />
@@ -494,7 +472,7 @@ export const QrCodeView: React.FC<QrCodeViewProps> = ({ notify }) => {
           <button
             type="button"
             onClick={() => window.print()}
-            disabled={!validUrl || !qrDataUrl}
+            disabled={!qrReady}
             className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 active:scale-95 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer disabled:opacity-50 transition-all"
           >
             <Printer className="h-4 w-4" />
@@ -502,29 +480,24 @@ export const QrCodeView: React.FC<QrCodeViewProps> = ({ notify }) => {
           </button>
         </div>
 
-        {/* Status / Warning Banners */}
-        {!validUrl && (
-          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 flex items-start gap-2">
-            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
-            <span>{t('qrInvalidWarn')}</span>
-          </div>
-        )}
+        {/* Live production confirmation */}
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900 flex items-center gap-2">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+          <span className="break-all">
+            {lang === 'my'
+              ? 'လက်ရှိ QR ကုဒ်သည် တိုက်ရိုက်သုံးနိုင်သော လင့်ခ်သို့ ချိတ်ဆက်ထားပါသည် - '
+              : 'This QR code always opens the live app: '}
+            <strong className="font-mono">{appUrl}</strong>
+          </span>
+        </div>
 
-        {validUrl && isLocalOrPreview && (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 flex items-start gap-2">
-            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" />
-            <span>{t('qrPreviewWarn')}</span>
-          </div>
-        )}
-
-        {validUrl && !isLocalOrPreview && (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900 flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-            <span className="break-all">
+        {showIosTip && (
+          <div className="rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs text-[#0F3D6E] flex items-start gap-2">
+            <Smartphone className="h-4 w-4 shrink-0 mt-0.5 text-[#0EA5E9]" />
+            <span>
               {lang === 'my'
-                ? 'လက်ရှိ QR ကုဒ်သည် ဤလင့်ခ်သို့ တိုက်ရိုက်ချိတ်ဆက်ထားပါသည် - '
-                : 'This QR code opens directly to: '}
-              <strong className="font-mono">{normalizedUrl}</strong>
+                ? 'iPhone အသုံးပြုသူများ - ပုံကို ဖိထားပြီး "Save to Photos" ကိုနှိပ်၍ သိမ်းဆည်းနိုင်ပါသည်။'
+                : 'iPhone tip: Tap and hold the QR image to select "Save to Photos".'}
             </span>
           </div>
         )}
@@ -547,26 +520,33 @@ export const QrCodeView: React.FC<QrCodeViewProps> = ({ notify }) => {
           {t('qrPosterSub')}
         </p>
 
+        {/* High-resolution 512x512 QR <canvas> with white quiet zone */}
         <div className="mt-6 inline-flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white p-3 sm:p-4 shadow-xs">
-          {validUrl && !qrError ? (
-            <>
-              <img
-                src={qrDataUrl || undefined}
-                alt={`QR code for ${normalizedUrl}`}
-                className={`h-56 w-56 sm:h-72 sm:w-72 mx-auto ${qrDataUrl ? 'block' : 'hidden'}`}
-              />
-              {/* Reliable fallback canvas rendered simultaneously while data URL resolves */}
-              <canvas
-                ref={canvasRef}
-                className={`h-56 w-56 sm:h-72 sm:w-72 mx-auto ${qrDataUrl ? 'hidden' : 'block'}`}
-              />
-            </>
-          ) : (
-            <div className="h-56 w-56 sm:h-72 sm:w-72 flex flex-col items-center justify-center text-slate-400 text-xs px-4">
-              <AlertTriangle className="h-8 w-8 text-amber-500 mb-2" />
-              <span>{t('qrInvalidWarn')}</span>
-            </div>
+          <canvas
+            ref={canvasRef}
+            width={512}
+            height={512}
+            aria-label={`QR code for ${appUrl}`}
+            className="h-60 w-60 sm:h-72 sm:w-72 block"
+          />
+          {qrError && (
+            <p className="mt-2 text-xs text-rose-600 font-medium">
+              {lang === 'my' ? 'QR ကုဒ် ထုတ်လုပ်၍မရပါ။ စာမျက်နှာကို Refresh လုပ်ပါ။' : 'Could not render QR code. Please refresh the page.'}
+            </p>
           )}
+        </div>
+
+        {/* Clearly displayed clickable URL right underneath the QR code */}
+        <div className="mt-4">
+          <a
+            href={appUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50/70 hover:bg-sky-100 px-4 py-2 text-xs sm:text-sm font-mono font-bold text-[#0F3D6E] hover:text-[#0369a1] break-all transition-colors"
+          >
+            <span>{appUrl}</span>
+            <ExternalLink className="h-3.5 w-3.5 shrink-0 no-print" />
+          </a>
         </div>
 
         <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-left text-xs border-t border-slate-200 pt-5">
@@ -583,18 +563,6 @@ export const QrCodeView: React.FC<QrCodeViewProps> = ({ notify }) => {
             <div className="text-slate-600 mt-0.5">{t('qrStep3Desc')}</div>
           </div>
         </div>
-
-        {validUrl && (
-          <a
-            href={normalizedUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-5 inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-[#0F3D6E] hover:text-[#0EA5E9] hover:underline break-all"
-          >
-            <span>{normalizedUrl}</span>
-            <ExternalLink className="h-3.5 w-3.5 shrink-0 no-print" />
-          </a>
-        )}
       </div>
 
       {/* Ready-to-send Staff Group Message */}
@@ -617,6 +585,55 @@ export const QrCodeView: React.FC<QrCodeViewProps> = ({ notify }) => {
           {staffMessage}
         </pre>
       </div>
+
+      {/* iOS Tap-and-Hold Save Preview Modal (never uses window.open) */}
+      {iosPreviewUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Save QR Code Image"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-bold text-[#0F3D6E]">
+                <Smartphone className="h-4 w-4 text-[#0EA5E9]" />
+                <span>{lang === 'my' ? 'QR ပုံကို Photos ထဲသိမ်းရန်' : 'Save QR Image'}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIosPreviewUrl(null)}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-2 flex justify-center">
+              <img
+                src={iosPreviewUrl}
+                alt="New Sky HR & Payroll QR Code"
+                className="max-h-80 w-auto rounded-lg"
+              />
+            </div>
+
+            <p className="text-xs text-slate-600 text-center leading-relaxed">
+              {lang === 'my'
+                ? 'အပေါ်က QR ပုံကို ခဏဖိထားပြီး "Save to Photos" (သို့မဟုတ် "Add to Photos") ကိုနှိပ်ပါ။'
+                : 'Tap and hold the image above, then choose "Save to Photos" (or "Add to Photos").'}
+            </p>
+
+            <button
+              type="button"
+              onClick={() => setIosPreviewUrl(null)}
+              className="w-full rounded-xl bg-[#0F3D6E] hover:bg-[#0c3158] py-2.5 text-sm font-semibold text-white cursor-pointer transition-colors"
+            >
+              {lang === 'my' ? 'ပိတ်မည်' : 'Done'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
