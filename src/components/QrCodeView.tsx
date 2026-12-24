@@ -4,19 +4,18 @@ import { Copy, Check, Download, Printer, ExternalLink, AlertTriangle } from 'luc
 import { FieldLabel, inputCls } from './UI';
 import { useLanguage } from '../contexts/LanguageContext';
 
-const FALLBACK_PREVIEW_URL =
-  'https://ais-pre-6k4hmxv6yzjg3amtjy4osm-615094897215.asia-northeast1.run.app';
+const PRODUCTION_APP_URL = 'https://new-sky-hr-payroll.vercel.app';
 
 function getInitialStaffUrl(): string {
   if (typeof window !== 'undefined') {
     const { origin, hostname } = window.location;
     const isLocal = hostname === 'localhost' || hostname === '127.0.0.1';
-    const isDevPreview = hostname.startsWith('ais-dev-');
-    if (origin.startsWith('https://') && !isLocal && !isDevPreview) {
+    const isPreview = hostname.startsWith('ais-dev-') || hostname.startsWith('ais-pre-');
+    if (origin.startsWith('https://') && !isLocal && !isPreview) {
       return origin;
     }
   }
-  return FALLBACK_PREVIEW_URL;
+  return PRODUCTION_APP_URL;
 }
 
 function isPreviewOrLocalUrl(raw: string): boolean {
