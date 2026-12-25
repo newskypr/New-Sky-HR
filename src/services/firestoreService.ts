@@ -16,7 +16,12 @@ import {
   type Firestore,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { db as firestoreDb, handleFirestoreError, OperationType } from '../firebase';
+import {
+  db as firestoreDb,
+  handleFirestoreError,
+  OperationType,
+  requireCurrentAuthUser,
+} from '../firebase';
 
 function requireDb(): Firestore {
   if (!firestoreDb) {
@@ -546,12 +551,22 @@ export async function saveCheckInOut(
   data: Omit<CheckInOutEntry, 'id' | 'createdAt' | 'updatedAt'>,
   existingId?: string,
   triggerAdminReset = false,
-): Promise<void> {
+): Promise<{ alreadyCheckedIn?: boolean; existingTime?: string }> {
+  const currentUser = requireCurrentAuthUser();
+  // Ensure the real Firebase Auth instance has a valid ID token loaded before writing
+  await currentUser.getIdToken();
+
   const docId = existingId || sanitizeDocId(`${data.date}_${data.employeeId}`);
   const ref = doc(requireDb(), 'checkInOut', docId);
+  const effectiveUid = data.source === 'staff' ? currentUser.uid : data.createdByUid || currentUser.uid;
+  const effectiveEmail =
+    data.source === 'staff'
+      ? (data.employeeEmail || currentUser.email || '').trim().toLowerCase()
+      : data.employeeEmail.trim().toLowerCase();
+
   const payload = stripUndefined({
     employeeId: data.employeeId,
-    employeeEmail: data.employeeEmail.trim().toLowerCase(),
+    employeeEmail: effectiveEmail,
     employeeName: data.employeeName.slice(0, 120),
     date: data.date,
     monthKey: data.monthKey,
@@ -561,24 +576,31 @@ export async function saveCheckInOut(
     lateTier: data.lateTier,
     source: data.source,
     note: data.note ? data.note.slice(0, 300) : undefined,
-    createdByUid: data.createdByUid,
+    createdByUid: effectiveUid,
     updatedAt: serverTimestamp(),
   });
+
+  let activePath = `checkInOut/${docId}`;
   try {
     if (existingId) {
       await updateDoc(ref, payload);
     } else {
       const snap = await getDoc(ref);
       if (snap.exists()) {
-        if (data.source === 'staff' && data.checkOutTime && !triggerAdminReset) {
-          await updateDoc(
-            ref,
-            stripUndefined({
-              checkOutTime: data.checkOutTime,
-              note: data.note || undefined,
-              updatedAt: serverTimestamp(),
-            }),
-          );
+        const existingData = snap.data() as Partial<CheckInOutEntry>;
+        if (data.source === 'staff' && !triggerAdminReset) {
+          if (data.checkOutTime && data.checkOutTime !== existingData.checkOutTime) {
+            await updateDoc(
+              ref,
+              stripUndefined({
+                checkOutTime: data.checkOutTime,
+                note: data.note || undefined,
+                updatedAt: serverTimestamp(),
+              }),
+            );
+          } else if (existingData.checkInTime) {
+            return { alreadyCheckedIn: true, existingTime: existingData.checkInTime };
+          }
         } else {
           await updateDoc(ref, payload);
         }
@@ -590,17 +612,18 @@ export async function saveCheckInOut(
     // Keep attendance record synced on staff Check-In if none exists yet
     if (data.source === 'staff' && data.checkInTime) {
       const attId = sanitizeDocId(`${data.date}_${data.employeeId}`);
+      activePath = `attendance/${attId}`;
       const attRef = doc(requireDb(), 'attendance', attId);
       const attSnap = await getDoc(attRef);
       if (!attSnap.exists()) {
         await setDoc(attRef, {
           employeeId: data.employeeId,
-          employeeEmail: data.employeeEmail.trim().toLowerCase(),
+          employeeEmail: effectiveEmail,
           employeeName: data.employeeName.slice(0, 120),
           date: data.date,
           monthKey: data.monthKey,
           status: 'P',
-          updatedByUid: data.createdByUid,
+          updatedByUid: effectiveUid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -608,16 +631,18 @@ export async function saveCheckInOut(
     }
 
     if (triggerAdminReset) {
+      activePath = `attendanceConfirmations/${sanitizeDocId(`${data.monthKey}_${data.employeeId}`)}`;
       await resetConfirmationIfAdminEdits(
         data.monthKey,
         data.employeeId,
-        data.employeeEmail,
+        effectiveEmail,
         data.employeeName,
-        data.createdByUid,
+        effectiveUid,
       );
     }
+    return {};
   } catch (err) {
-    throw handleFirestoreError(err, OperationType.WRITE, `checkInOut/${docId}`);
+    throw handleFirestoreError(err, OperationType.WRITE, activePath);
   }
 }
 

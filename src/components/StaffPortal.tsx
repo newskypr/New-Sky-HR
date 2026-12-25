@@ -42,6 +42,12 @@ import {
   saveLeaveRequest,
   saveOTClaim,
 } from '../services/firestoreService';
+import {
+  auth,
+  extractFirestoreErrorCode,
+  firebaseConfig,
+  firestoreDatabaseId,
+} from '../firebase';
 import { useLanguage } from '../contexts/LanguageContext';
 import { PWAInstallButton } from './PWAInstallButton';
 import { FieldLabel, Modal, MonthCycleSelector, StatusBadge, inputCls, selectCls } from './UI';
@@ -82,6 +88,7 @@ export const StaffPortal: React.FC<StaffPortalProps> = ({
   const [view, setView] = useState<PortalView>('home');
   const [clock, setClock] = useState(() => new Date());
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [actionErrorDetail, setActionErrorDetail] = useState<string | null>(null);
 
   // Modals
   const [leaveOpen, setLeaveOpen] = useState(false);
@@ -216,10 +223,19 @@ export const StaffPortal: React.FC<StaffPortalProps> = ({
   const handleCheckIn = async () => {
     if (!linkedEmployee) return;
     setBusyAction('checkin');
+    setActionErrorDetail(null);
+    const currentUser = auth?.currentUser ?? null;
     try {
+      if (!currentUser) {
+        const msg = `Not signed in (auth.currentUser is null). [collection=checkInOut, code=unauthenticated, project=${firebaseConfig.projectId}, db=${firestoreDatabaseId}]`;
+        console.error('Check-In Error:', msg);
+        setActionErrorDetail(msg);
+        notify(msg, 'error');
+        return;
+      }
       const timeNow = getCurrentTimeHHMM();
       const { lateMinutes, lateTier } = calculateLateInfo(timeNow);
-      await saveCheckInOut({
+      const res = await saveCheckInOut({
         employeeId: linkedEmployee.id,
         employeeEmail: linkedEmployee.email,
         employeeName: linkedEmployee.name,
@@ -230,8 +246,16 @@ export const StaffPortal: React.FC<StaffPortalProps> = ({
         lateMinutes,
         lateTier,
         source: 'staff',
-        createdByUid: profile.uid,
+        createdByUid: currentUser.uid,
       });
+      if (res?.alreadyCheckedIn) {
+        notify(
+          lang === 'my'
+            ? `ယနေ့ ${res.existingTime || ''} တွင် အလုပ်ဝင်ပြီးသားဖြစ်ပါသည်။`
+            : `Already checked in today at ${res.existingTime || ''}.`,
+        );
+        return;
+      }
       notify(
         lateTier > 0
           ? lang === 'my'
@@ -242,7 +266,13 @@ export const StaffPortal: React.FC<StaffPortalProps> = ({
             : `Checked in on time at ${timeNow}`,
       );
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Check-in failed.', 'error');
+      const uid = auth?.currentUser?.uid ?? 'none';
+      const code = extractFirestoreErrorCode(err);
+      const message = err instanceof Error ? err.message : 'Check-in failed.';
+      const detail = `Check-In failed | uid=${uid} | collection=checkInOut | code=${code} | verified=${String(auth?.currentUser?.emailVerified ?? false)} | ${message}`;
+      console.error(detail, err);
+      setActionErrorDetail(detail);
+      notify(message, 'error');
     } finally {
       setBusyAction(null);
     }
@@ -251,7 +281,16 @@ export const StaffPortal: React.FC<StaffPortalProps> = ({
   const handleCheckOut = async () => {
     if (!linkedEmployee) return;
     setBusyAction('checkout');
+    setActionErrorDetail(null);
+    const currentUser = auth?.currentUser ?? null;
     try {
+      if (!currentUser) {
+        const msg = `Not signed in (auth.currentUser is null). [collection=checkInOut, code=unauthenticated, project=${firebaseConfig.projectId}, db=${firestoreDatabaseId}]`;
+        console.error('Check-Out Error:', msg);
+        setActionErrorDetail(msg);
+        notify(msg, 'error');
+        return;
+      }
       const timeNow = getCurrentTimeHHMM();
       await saveCheckInOut({
         employeeId: linkedEmployee.id,
@@ -264,7 +303,7 @@ export const StaffPortal: React.FC<StaffPortalProps> = ({
         lateMinutes: todayEntry?.lateMinutes || 0,
         lateTier: todayEntry?.lateTier || 0,
         source: 'staff',
-        createdByUid: profile.uid,
+        createdByUid: currentUser.uid,
       });
       notify(
         lang === 'my'
@@ -272,7 +311,13 @@ export const StaffPortal: React.FC<StaffPortalProps> = ({
           : `Checked out at ${timeNow}. Great work today!`,
       );
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Check-out failed.', 'error');
+      const uid = auth?.currentUser?.uid ?? 'none';
+      const code = extractFirestoreErrorCode(err);
+      const message = err instanceof Error ? err.message : 'Check-out failed.';
+      const detail = `Check-Out failed | uid=${uid} | collection=checkInOut | code=${code} | verified=${String(auth?.currentUser?.emailVerified ?? false)} | ${message}`;
+      console.error(detail, err);
+      setActionErrorDetail(detail);
+      notify(message, 'error');
     } finally {
       setBusyAction(null);
     }
@@ -580,6 +625,30 @@ export const StaffPortal: React.FC<StaffPortalProps> = ({
                 </div>
               </button>
             </div>
+
+            {actionErrorDetail && (
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-xs text-rose-900 space-y-1.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-bold text-rose-800">
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    <span>{lang === 'my' ? 'အမှားအချက်အလက် (Error Details)' : 'Check-In / Out Error Details'}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActionErrorDetail(null)}
+                    className="text-rose-600 hover:text-rose-800 font-semibold cursor-pointer"
+                  >
+                    ×
+                  </button>
+                </div>
+                <p className="font-mono text-[11px] leading-relaxed break-all select-all text-rose-800">
+                  {actionErrorDetail}
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Full-Width Category Menu Cards */}

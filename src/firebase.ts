@@ -167,6 +167,18 @@ export async function signOutUser(): Promise<void> {
   }
 }
 
+export function requireCurrentAuthUser(): User {
+  const realAuth = requireAuth();
+  if (!realAuth.currentUser) {
+    const err = new Error(
+      `Not signed in (auth.currentUser is null). Please sign in again before saving. [project=${firebaseConfig.projectId}, db=${firestoreDatabaseId}]`,
+    ) as Error & { code?: string };
+    err.code = 'unauthenticated';
+    throw err;
+  }
+  return realAuth.currentUser;
+}
+
 // Structured Firestore error handler per Firebase Integration Skill
 export enum OperationType {
   CREATE = 'create',
@@ -179,6 +191,9 @@ export enum OperationType {
 
 export interface FirestoreErrorInfo {
   error: string;
+  code: string;
+  projectId: string;
+  databaseId: string;
   operationType: OperationType;
   path: string | null;
   authInfo: {
@@ -194,20 +209,32 @@ export interface FirestoreErrorInfo {
   };
 }
 
+export function extractFirestoreErrorCode(error: unknown): string {
+  if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string') {
+    return error.code;
+  }
+  return 'unknown';
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null,
 ): Error {
-  const currentUser = auth?.currentUser;
+  const currentUser = auth?.currentUser ?? null;
+  const code = extractFirestoreErrorCode(error);
+  const rawMessage = error instanceof Error ? error.message : String(error);
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: rawMessage,
+    code,
+    projectId: firebaseConfig.projectId,
+    databaseId: firestoreDatabaseId,
     authInfo: {
-      userId: currentUser?.uid,
-      email: currentUser?.email,
-      emailVerified: currentUser?.emailVerified,
-      isAnonymous: currentUser?.isAnonymous,
-      tenantId: currentUser?.tenantId,
+      userId: currentUser?.uid ?? null,
+      email: currentUser?.email ?? null,
+      emailVerified: currentUser?.emailVerified ?? null,
+      isAnonymous: currentUser?.isAnonymous ?? null,
+      tenantId: currentUser?.tenantId ?? null,
       providerInfo:
         currentUser?.providerData?.map((p) => ({
           providerId: p.providerId,
@@ -218,9 +245,11 @@ export function handleFirestoreError(
     path,
   };
   console.error('Firestore Error:', JSON.stringify(errInfo));
-  return new Error(
-    error instanceof Error ? error.message : 'A Firestore database error occurred.',
-  );
+  const detailErr = new Error(
+    `${rawMessage} [code=${code}, uid=${currentUser?.uid ?? 'none'}, path=${path ?? 'unknown'}, db=${firestoreDatabaseId}]`,
+  ) as Error & { code?: string };
+  detailErr.code = code;
+  return detailErr;
 }
 
 export async function testFirestoreConnection(): Promise<void> {

@@ -402,7 +402,7 @@ service cloud.firestore {
     // ---------- Check In / Out ----------
     match /checkInOut/{entryId} {
       allow get: if isSignedIn() && isValidId(entryId) && (
-        isHrOrDirector() || (isApprovedUser() && matchesAuthEmail(existing().employeeEmail))
+        isHrOrDirector() || (isApprovedUser() && (resource == null || matchesAuthEmail(existing().employeeEmail)))
       );
       allow list: if isHrOrDirector() || (isApprovedUser() && isVerifiedEmail() && existing().employeeEmail == userEmail());
       allow create: if isSignedIn() && isValidId(entryId) && isValidCheckInOut(incoming()) &&
@@ -425,7 +425,7 @@ service cloud.firestore {
     // ---------- Attendance Matrix ----------
     match /attendance/{attendanceId} {
       allow get: if isSignedIn() && isValidId(attendanceId) && (
-        isHrOrDirector() || (isApprovedUser() && matchesAuthEmail(existing().employeeEmail))
+        isHrOrDirector() || (isApprovedUser() && (resource == null || matchesAuthEmail(existing().employeeEmail)))
       );
       allow list: if isHrOrDirector() || (isApprovedUser() && isVerifiedEmail() && existing().employeeEmail == userEmail());
       allow create: if isSignedIn() && isValidId(attendanceId) && isValidAttendance(incoming()) &&
@@ -482,7 +482,7 @@ service cloud.firestore {
     // ---------- Monthly Attendance Confirmations ----------
     match /attendanceConfirmations/{confId} {
       allow get: if isSignedIn() && isValidId(confId) && (
-        isHrOrDirector() || (isApprovedUser() && matchesAuthEmail(existing().employeeEmail))
+        isHrOrDirector() || (isApprovedUser() && (resource == null || matchesAuthEmail(existing().employeeEmail)))
       );
       allow list: if isHrOrDirector() || (isApprovedUser() && isVerifiedEmail() && existing().employeeEmail == userEmail());
       allow create: if isSignedIn() && isValidId(confId) && isValidConfirmation(incoming()) && (
